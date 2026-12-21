@@ -1,8 +1,18 @@
 /* SIM-ORG DPW — inti frontend: utilitas, klien API (turbo2), lapisan data SWR + batch + prefetch,
  * sesi, komponen UI (toast, modal, form, tabel, grafik SVG), router instan, dan shell aplikasi. */
 'use strict';
-var VERSI = '1.0.0';
+var VERSI = '1.1.1';
 var CFG = window.CONFIG || {};
+/* Identitas aplikasi (tampilan saja; bukan rahasia). Mode demo aktif bila URL memuat #demo/?demo atau dipilih di landing page. */
+var APLIKASI = {
+  nama: 'SIM-ORG DPW',
+  judul: 'Sistem Informasi Manajemen Organisasi Serikat Pekerja PT PLN (Persero) Indonesia Dewan Pimpinan Wilayah Bali',
+  organisasi: 'SERIKAT PEKERJA PT PLN (PERSERO) INDONESIA',
+  wilayah: 'DEWAN PIMPINAN WILAYAH BALI',
+  ringkas: 'SP PLN (Persero) Indonesia · DPW Bali',
+  demo: false,
+  demoTersedia: true          // false = sembunyikan akun demo di halaman depan
+};
 
 /* ================= Utilitas ================= */
 function $(s, r) { return (r || document).querySelector(s); }
@@ -44,7 +54,7 @@ var BACA = {};
 function aksiBaca(d) { d.split(/\s+/).forEach(function (a) { if (a) BACA[a] = 1; }); }
 aksiBaca('auth.boot auth.riwayat dash.data dash.anggota lap.data kas.list kas.periode iuran.jenis iuran.potongan.list iuran.tagihan iuran.antrean iuran.bukti iuran.saya iuran.rekap iuran.kwitansi ' +
   'surat.list surat.get surat.berkas verif.cek kegiatan.list kegiatan.get dokumen.list profil.lihat anggota.list anggota.cari daerah.list inbox.list inbox.ringkas inbox.berkas tugas.list catatan.list ' +
-  'peng.get peran.list audit.list audit.login notif.status crm.list crm.interaksi crm.blast.list migrasi.pindai ai.tes notif.tes');
+  'peng.get peran.list audit.list audit.login notif.status crm.list crm.interaksi crm.blast.list migrasi.pindai ai.tes notif.tes kop.get anggota.kedudukan');
 function ApiError(code, message, fields) { this.code = code || 'SERVER'; this.message = message || 'Terjadi kesalahan.'; this.fields = fields || null; }
 ApiError.prototype = Object.create(Error.prototype);
 var Muat = { n: 0, mulai: function () { this.n++; var b = $('#bilah'); if (b) { b.classList.add('jalan'); b.style.width = '70%'; } }, selesai: function () { this.n = Math.max(0, this.n - 1); if (!this.n) { var b = $('#bilah'); if (b) { b.style.width = '100%'; setTimeout(function () { if (!Muat.n) { b.classList.remove('jalan'); b.style.width = '0'; } }, 250); } } } };
@@ -384,6 +394,7 @@ var Router = {
   awal: function () { if (!Sesi.boot) return 'login'; return Sesi.pengurus() ? 'dashboard' : 'beranda'; },
   tampilkan: function (opsi) {
     opsi = opsi || {}; var r = this.urai(), def = Halaman[r.id];
+    if (!r.id && !Sesi.boot && Halaman.mulai) def = Halaman.mulai;                 // pengunjung tanpa sesi: halaman depan
     if (def && def.publik) { Shell.hapus(); return this._render(def, r.q, $('#layar'), opsi); }
     if (!Sesi.boot) { if (r.id !== 'login') { history.replaceState(null, '', '#/login'); } Shell.hapus(); return this._render(Halaman.login, {}, $('#layar'), opsi); }
     if (!def || r.id === 'login' || (def.izin && !Sesi.boleh(def.izin[0], def.izin[1])) || (def.cek && !def.cek())) { var a = this.awal(); history.replaceState(null, '', '#/' + a); r = { id: a, q: {} }; def = Halaman[a]; }
@@ -465,7 +476,7 @@ var Shell = {
   },
   pasang: function () {
     if (this.terpasang && $('#app')) return; var b = Sesi.boot, br = b.branding || {}, me = b.me;
-    $('#layar').innerHTML = '<div id="app"><aside class="sidebar" aria-label="Navigasi utama"><div class="merek"><img src="img/logo.png" alt="Logo SP PLN"><div><b>SIM-ORG <em>DPW</em></b><small>' + esc(br.NAMA_ORG || '') + '</small></div></div><nav id="nav"></nav><div class="bantuan"><button data-panduan>' + ikon('book-open') + 'Buka panduan penggunaan</button></div></aside><div class="scrim" data-tutup-laci></div>' +
+    $('#layar').innerHTML = '<div id="app"><aside class="sidebar" aria-label="Navigasi utama"><div class="merek"><img src="img/logo.png" alt="Logo SP PLN"><div><b>SIM-ORG <em>DPW</em></b><small title="' + esc(APLIKASI.judul) + '">SP PLN · DPW Bali</small></div></div><nav id="nav"></nav><div class="bantuan"><button data-panduan>' + ikon('book-open') + 'Buka panduan penggunaan</button></div></aside><div class="scrim" data-tutup-laci></div>' +
       '<div class="utama"><header class="topbar"><button class="tb-menu" data-laci aria-label="Menu">' + ikon('menu') + '</button><span class="tb-logo"><img src="img/logo.png" alt=""><b>SIM-ORG</b></span>' +
       '<button class="wilayah" id="btnWil"' + (Sesi.pengurus() ? '' : ' hidden') + '>' + ikon('map-pin') + '<span class="teks-wil"></span>' + ikon('chevron-down') + '</button>' +
       '<label class="cari">' + ikon('search') + '<input id="cariGlobal" type="search" placeholder="Cari anggota, surat, atau dokumen…" autocomplete="off"></label>' +

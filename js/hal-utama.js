@@ -4,13 +4,81 @@
 var SESUDAH_LOGIN = function () { return [['auth.boot', {}], ['dash.data', { daerah: '', mode: 'bulan' }], ['dash.anggota', {}]]; };
 function salam() { var j = new Date().getHours(); return j < 11 ? 'Selamat pagi' : j < 15 ? 'Selamat siang' : j < 18 ? 'Selamat sore' : 'Selamat malam'; }
 
+/* ---------------- Halaman depan (landing) + akun demo ---------------- */
+var FITUR_DEPAN = [
+  ['users', 'Anggota & Kedudukan', 'Data anggota per DPU, impor Excel, dan kedudukan Ketua, Sekretaris, Bendahara DPW maupun DPU dengan jabatan otomatis.'],
+  ['scan-text', 'Iuran & Validasi Bukti', 'Tagihan bulanan terbit sekali klik. Bukti transfer dibaca AI lalu dicocokkan dengan nominal, rekening, dan tanggal.'],
+  ['wallet', 'Buku Kas & Laporan', 'Kas masuk/keluar per akun, tutup buku bulanan, arus kas, dan rekap iuran per DPU siap ekspor.'],
+  ['mail', 'Surat & Kop Surat', 'Draf surat dengan template, persetujuan Ketua, nomor otomatis, kop surat yang bisa diatur, dan cetak draf maupun final.'],
+  ['calendar-days', 'Kegiatan & Absensi', 'Agenda kegiatan, dokumentasi foto, dan daftar hadir anggota di setiap DPU.'],
+  ['bell-ring', 'Notifikasi WA & Email', 'Pengingat tagihan dan kabar persetujuan lewat WhatsApp dan email, lengkap dengan CRM kontak.']
+];
+var ALUR_DEPAN = [
+  ['receipt', 'Tagihan terbit', 'Bendahara menerbitkan iuran beberapa bulan sekaligus untuk semua anggota aktif.'],
+  ['upload', 'Anggota unggah bukti', 'Satu bukti transfer bisa melunasi beberapa bulan tagihan.'],
+  ['sparkles', 'AI membaca bukti', 'Nominal, rekening tujuan, tanggal, dan nomor referensi dicocokkan otomatis.'],
+  ['badge-check', 'Disetujui, kwitansi terbit', 'Bendahara menyetujui satu klik; kwitansi bernomor langsung bisa diunduh anggota.']
+];
+var KEDUDUKAN_DEPAN = [
+  ['Pengurus DPW', 'landmark', ['Ketua DPW', 'Sekretaris DPW', 'Bendahara DPW'], 'Melihat seluruh DPU, menyetujui surat, dan mengelola keuangan wilayah.'],
+  ['Pengurus DPU', 'building-2', ['Ketua DPU', 'Sekretaris DPU', 'Bendahara DPU', 'Pengurus'], 'Pilihan kedudukan menyesuaikan DPU asal; data terbatas pada DPU masing-masing.'],
+  ['Anggota', 'user-round', ['Anggota Biasa'], 'Melihat tagihan sendiri, mengunggah bukti transfer, dan mengunduh kwitansi.']
+];
+function mockDepan() {
+  var batang = [46, 62, 55, 74, 68, 88].map(function (h, i) { return '<i style="height:' + h + '%"' + (i === 5 ? ' class="kini"' : '') + '></i>'; }).join('');
+  return '<div class="d-mock" aria-hidden="true"><div class="d-mock-bar"><i></i><i></i><i></i><span>Dashboard · DPW Bali</span></div><div class="d-mock-isi">' +
+    '<div class="d-mock-kpi"><div><small>Anggota aktif</small><b>1.248</b></div><div><small>Iuran bulan ini</small><b>Rp 37,4 jt</b></div><div class="k"><small>Bukti menunggu</small><b>12</b></div></div>' +
+    '<div class="d-mock-grafik"><small>Iuran masuk · 6 bulan</small><div class="d-batang">' + batang + '</div></div>' +
+    '<div class="d-mock-daftar">' + [['Bukti iuran · UP3 Bali Selatan', 'Cocok', 'ok'], ['Surat Undangan Rapat Kerja', 'Ditinjau', 'warn'], ['Kas keluar · Konsumsi rapat', 'Tercatat', 'mute']].map(function (x) { return '<div><span>' + x[0] + '</span><em class="' + x[2] + '">' + x[1] + '</em></div>'; }).join('') + '</div>' +
+    '</div><small class="d-mock-ket">Contoh tampilan</small></div>';
+}
+Router.daftar('mulai', {
+  publik: true, kerangka: false, judul: 'Beranda',
+  render: function (ctx) {
+    var demo = !!(window.Demo && Demo.tersedia()), adaSesi = !!(API.token && Sesi.me), grup = {};
+    if (demo) Demo.AKUN.forEach(function (a) { (grup[a.grup] = grup[a.grup] || []).push(a); });
+    document.title = 'SIM-ORG DPW · ' + APLIKASI.ringkas;
+    var tombolMasuk = adaSesi ? '<a class="btn btn-primer" href="#/">' + ikon('layout-dashboard') + 'Buka Aplikasi</a>' : '<a class="btn btn-primer" href="#/login">' + ikon('log-in') + 'Masuk</a>';
+    ctx.el.innerHTML = '<div class="depan">' +
+      '<header class="d-nav"><div class="d-wrap"><a class="d-merek" href="#/mulai"><img src="img/logo.png" alt="Logo Serikat Pekerja PT PLN (Persero)"><span><b>SIM-ORG <em>DPW</em></b><small>SP PLN · DPW Bali</small></span></a>' +
+        '<nav class="d-tautan"><button data-gulir="fitur">Fitur</button><button data-gulir="alur">Alur Iuran</button><button data-gulir="kedudukan">Kedudukan</button>' + (demo ? '<button data-gulir="demo">Akun Demo</button>' : '') + '</nav>' + tombolMasuk + '</div></header>' +
+      '<section class="d-hero"><div class="d-wrap d-hero-grid"><div class="d-hero-teks"><span class="portal"><i></i>Portal internal resmi</span>' +
+        '<h1>Sistem Informasi Manajemen <em>Organisasi</em></h1><p class="d-judul-lengkap">' + esc(APLIKASI.organisasi) + '<br>' + esc(APLIKASI.wilayah) + '</p>' +
+        '<p class="d-lead">Satu aplikasi untuk data anggota, iuran, buku kas, surat, dan kegiatan DPW beserta seluruh DPU. Bisa dibuka di laptop dan dipasang di HP.</p>' +
+        '<div class="d-cta">' + (adaSesi ? '<a class="btn btn-primer besar" href="#/">' + ikon('layout-dashboard') + 'Buka Aplikasi</a>' : '<a class="btn btn-primer besar" href="#/login">' + ikon('log-in') + 'Masuk ke Aplikasi</a>') + (demo ? '<button class="btn d-garis besar" data-gulir="demo">' + ikon('play') + 'Coba Akun Demo</button>' : '') + '</div>' +
+        '<ul class="d-fakta"><li>' + ikon('smartphone') + 'Bisa dipasang di HP</li><li>' + ikon('sparkles') + 'Bukti transfer dibaca AI</li><li>' + ikon('shield-check') + 'Data di Google Workspace organisasi</li></ul></div>' + mockDepan() + '</div></section>' +
+      '<section class="d-bagian" id="d-fitur"><div class="d-wrap"><div class="d-kepala"><small>Fitur</small><h2>Semua urusan organisasi di satu tempat</h2><p>Dirancang untuk alur kerja pengurus DPW dan DPU: dari pencatatan anggota sampai laporan keuangan.</p></div><div class="d-fitur">' +
+        FITUR_DEPAN.map(function (f) { return '<article><span class="d-ikon">' + ikon(f[0]) + '</span><h3>' + esc(f[1]) + '</h3><p>' + esc(f[2]) + '</p></article>'; }).join('') + '</div></div></section>' +
+      '<section class="d-bagian d-abu" id="d-alur"><div class="d-wrap"><div class="d-kepala"><small>Alur iuran</small><h2>Dari tagihan sampai kwitansi, tanpa rekap manual</h2></div><ol class="d-alur">' +
+        ALUR_DEPAN.map(function (a, i) { return '<li><span class="d-nomor">' + (i + 1) + '</span><span class="d-ikon">' + ikon(a[0]) + '</span><h3>' + esc(a[1]) + '</h3><p>' + esc(a[2]) + '</p></li>'; }).join('') + '</ol></div></section>' +
+      '<section class="d-bagian" id="d-kedudukan"><div class="d-wrap"><div class="d-kepala"><small>Kedudukan & hak akses</small><h2>Akses mengikuti kedudukan di organisasi</h2><p>Kedudukan dipilih saat menambah anggota. Jabatan terisi otomatis dan setiap kedudukan inti hanya bisa dipegang satu orang per DPW/DPU.</p></div><div class="d-tingkat">' +
+        KEDUDUKAN_DEPAN.map(function (k) { return '<article><span class="d-ikon">' + ikon(k[1]) + '</span><h3>' + esc(k[0]) + '</h3><div class="baris-chip">' + k[2].map(function (x) { return '<span class="chip">' + esc(x) + '</span>'; }).join('') + '</div><p>' + esc(k[3]) + '</p></article>'; }).join('') + '</div></div></section>' +
+      (demo ? '<section class="d-bagian d-gelap" id="d-demo"><div class="d-wrap"><div class="d-kepala"><small>Akun demo</small><h2>Coba langsung dengan data contoh</h2>' +
+        '<p>Pilih kedudukan, lalu klik <b>Masuk</b>. Demo berjalan sepenuhnya di browser Anda, tidak terhubung ke data asli organisasi, dan hilang saat tab ditutup. Kata sandi semua akun: <code>' + Demo.SANDI + '</code></p></div>' +
+        Object.keys(grup).map(function (g) { return '<div class="d-grup"><h3>' + esc(g) + '</h3><div class="d-akun">' + grup[g].map(function (a) {
+          return '<article><div class="d-akun-atas">' + avatar(a.nama) + '<div><b>' + esc(a.nama) + '</b><span>' + esc(a.peran) + '</span></div></div><p>' + esc(a.coba) + '</p>' +
+            '<div class="d-akun-bawah"><code>' + esc(a.nia) + '</code><button class="btn btn-primer kecil" data-aksi="demo" data-nia="' + esc(a.nia) + '">Masuk ' + ikon('arrow-right') + '</button></div></article>'; }).join('') + '</div></div>'; }).join('') +
+        (window.Demo && Demo.aktif() ? '<p class="d-demo-aktif">' + ikon('info') + 'Mode demo sedang aktif di tab ini. <button class="tautan" data-aksi="keluar-demo">Keluar dari demo</button></p>' : '') + '</div></section>' : '') +
+      '<footer class="d-kaki"><div class="d-wrap"><span>© ' + new Date().getFullYear() + ' ' + esc(APLIKASI.ringkas) + '</span><span>SIM-ORG DPW · Versi ' + VERSI + '</span></div></footer></div>';
+    var gulir = function (id) { var el = $('#d-' + id, ctx.el); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    ctx.on('click', '[data-gulir]', function (b) { gulir(b.getAttribute('data-gulir')); });
+    ctx.aksi('demo', function (b) {
+      var semua = $$('[data-aksi="demo"]', ctx.el); semua.forEach(function (x) { x.disabled = true; }); b.classList.add('muat');
+      Demo.masuk(b.getAttribute('data-nia')).catch(function (er) { semua.forEach(function (x) { x.disabled = false; }); b.classList.remove('muat'); galatKe(er); });
+    });
+    ctx.aksi('keluar-demo', function () { Demo.keluar(); });
+    if (ctx.q.ke) ctx.nanti(function () { setTimeout(function () { gulir(ctx.q.ke); }, 60); });
+    if (!(window.Demo && Demo.aktif())) API.hangatkan('depan');
+  }
+});
+
 /* ---------------- Masuk & aktivasi ---------------- */
 Router.daftar('login', {
   judul: 'Masuk', kerangka: false,
   render: function (ctx) {
     var tab = ctx.st.tab || 'masuk', isi = ctx.st.isi || {};
     var kekuatanHtml = '<div class="kekuatan"><i style="width:0"></i></div><div class="daftar-cek"><span data-c="p">• Minimal 8 karakter</span><span data-c="h">• Mengandung huruf</span><span data-c="a">• Mengandung angka</span></div>';
-    ctx.el.innerHTML = '<div class="login"><section class="login-kiri"><div><span class="portal"><i></i>Portal internal resmi</span></div><div class="tengah"><div class="login-logo"><img src="img/logo.png" alt="Logo Serikat Pekerja PT PLN (Persero)"></div><h1>SIM-ORG <em>DPW</em></h1><p>Sistem Informasi Manajemen Organisasi · DPW Serikat Pekerja PT PLN (Persero)</p></div><div class="login-kaki"><span>© ' + new Date().getFullYear() + ' SP PLN DPW</span><span>Versi ' + VERSI + '</span></div></section>' +
+    ctx.el.innerHTML = '<div class="login"><section class="login-kiri"><div><span class="portal"><i></i>Portal internal resmi</span></div><div class="tengah"><div class="login-logo"><img src="img/logo.png" alt="Logo Serikat Pekerja PT PLN (Persero)"></div><h1>SIM-ORG <em>DPW</em></h1><p>Sistem Informasi Manajemen Organisasi</p><p class="judul-org">' + esc(APLIKASI.organisasi) + '<br>' + esc(APLIKASI.wilayah) + '</p>' + (APLIKASI.demo ? '' : '<a class="login-beranda" href="#/">' + ikon('arrow-left') + ' Beranda &amp; akun demo</a>') + '</div><div class="login-kaki"><span>© ' + new Date().getFullYear() + ' ' + esc(APLIKASI.ringkas) + '</span><span>Versi ' + VERSI + '</span></div></section>' +
       '<section class="login-kanan"><div class="login-kotak"><div class="segmen login-tab" role="tablist"><button data-aksi="tab" data-tab="masuk" class="' + (tab === 'masuk' ? 'aktif' : '') + '">Masuk</button><button data-aksi="tab" data-tab="aktivasi" class="' + (tab === 'aktivasi' ? 'aktif' : '') + '">Buat Sandi Baru (Login Pertama)</button></div>' +
       (API.siap() ? '' : '<div class="kotak-warn" style="margin-top:16px">' + ikon('triangle-alert') + '<span><b>Konfigurasi belum lengkap.</b> Isi alamat server (URL /exec) di <code>js/config.js</code>, lalu muat ulang halaman.</span></div>') +
       (tab === 'masuk' ? '<h2>Masuk</h2><p>Gunakan NIA atau email yang terdaftar</p><form class="form" id="fMasuk" novalidate><div class="kotak-galat" id="galatMasuk" hidden></div>' +

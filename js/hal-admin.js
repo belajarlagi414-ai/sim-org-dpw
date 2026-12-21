@@ -4,17 +4,61 @@
 'use strict';
 
 /* ================= ANGGOTA & DAERAH ================= */
+/* Kedudukan organisasi → peran aplikasi + jabatan otomatis. Pilihan DPU mengikuti "DPU asal" yang dipilih. */
+function kedudukanDari(role) { return (Sesi.boot.kedudukan || []).filter(function (k) { return k.role === role; })[0] || null; }
+function jabatanOtomatis(role, dz) { var k = kedudukanDari(role); if (!k || k.bebas) return null; return k.tingkat === 'DPU' ? (dz ? k.label + ' ' + Sesi.daerahNama(dz) : '') : k.label; }
+function opsiKedudukan(dz, terisi, idSendiri, pilih) {
+  var b = Sesi.boot, kd = b.kedudukan || [], namaDz = dz ? Sesi.daerahNama(dz) : '', sa = b.me.role === 'SUPERADMIN';
+  var teks = function (k) {
+    var t = k.tingkat === 'DPU' ? (k.bebas ? 'Pengurus ' + (namaDz || 'DPU') + ' (jabatan lain)' : k.label + ' ' + (namaDz || 'DPU')) : k.label;
+    var h = terisi[k.tingkat === 'DPU' ? k.role + '|' + dz : k.role]; return t + (h && h.id !== idSendiri ? ' — terisi: ' + h.nama : '');
+  };
+  var opsi = function (k, mati) { return '<option value="' + k.role + '"' + (k.role === pilih ? ' selected' : '') + (mati ? ' disabled' : '') + '>' + esc(teks(k)) + '</option>'; };
+  var grup = [['Pengurus DPW', 'DPW'], ['Pengurus ' + (namaDz || 'DPU — pilih DPU asal dulu'), 'DPU'], ['Keanggotaan', 'ANGGOTA'], ['Sistem', 'SISTEM']];
+  var html = grup.map(function (g) {
+    var isi = kd.filter(function (k) { return k.tingkat === g[1] && (k.role !== 'SUPERADMIN' || sa || pilih === 'SUPERADMIN'); });
+    return isi.length ? '<optgroup label="' + esc(g[0]) + '">' + isi.map(function (k) { return opsi(k, g[1] === 'DPU' && !dz); }).join('') + '</optgroup>' : '';
+  }).join('');
+  var lain = (b.peran || []).filter(function (p) { return !kd.some(function (k) { return k.role === p.id; }); });
+  if (lain.length) html += '<optgroup label="Peran lain">' + lain.map(function (p) { return '<option value="' + p.id + '"' + (p.id === pilih ? ' selected' : '') + '>' + esc(p.nama) + '</option>'; }).join('') + '</optgroup>';
+  return html;
+}
 function formAnggota(r, selesai) {
-  r = r || {}; var b = Sesi.boot, bolehPeran = Sesi.boleh('pengaturan', 'u');
-  Modal.form({ judul: r.id ? 'Ubah Data Anggota' : 'Tambah Anggota', lebar: 'lebar', labelSimpan: r.id ? 'Simpan' : 'Tambah Anggota',
+  r = r || {}; var b = Sesi.boot, bolehPeran = Sesi.boleh('pengaturan', 'u'), terisi = {}, kunciDz = Sesi.terkunciDaerah();
+  var dzAwal = r.daerah_id || (kunciDz ? b.me.daerah_id : ''), roleAwal = r.role || 'ANGGOTA';
+  var m = Modal.form({ judul: r.id ? 'Ubah Data Anggota' : 'Tambah Anggota', lebar: 'lebar', labelSimpan: r.id ? 'Simpan' : 'Tambah Anggota',
     isi: (r.id ? '' : '<div class="kotak-info" style="margin-bottom:12px">' + ikon('info') + '<span>Anggota baru masuk dengan <b>NIA</b> dan <b>sandi awal</b> organisasi, lalu wajib membuat sandi sendiri.</span></div>') +
       '<div class="grid g2">' + medan({ n: 'nama', l: 'Nama lengkap', v: r.nama, wajib: true }) + medan({ n: 'nia', l: 'NIA (Nomor Induk Anggota)', v: r.nia, wajib: true, ph: 'PLN-DPW-0001' }) + '</div>' +
       '<div class="grid g2">' + medan({ n: 'nip', l: 'NIP pegawai', v: r.nip }) + medan({ n: 'unit_kerja', l: 'Unit kerja PLN', v: r.unit_kerja, ph: 'UP3 Bali Selatan' }) + '</div>' +
       '<div class="grid g2">' + medan({ n: 'email', l: 'Email', t: 'email', v: r.email }) + medan({ n: 'no_wa', l: 'No. WhatsApp', t: 'tel', v: r.no_wa, ph: '08…' }) + '</div>' +
-      '<div class="grid g2">' + medan({ n: 'daerah_id', l: 'DPU asal', t: 'select', opsi: b.daerah.map(function (d) { return [d.id, d.nama]; }), v: r.daerah_id || (Sesi.terkunciDaerah() ? b.me.daerah_id : ''), wajib: true, attr: Sesi.terkunciDaerah() ? 'disabled' : '' }) + medan({ n: 'jabatan', l: 'Jabatan organisasi', v: r.jabatan || 'Anggota Biasa' }) + '</div>' +
-      '<div class="grid g3">' + medan({ n: 'role', l: 'Peran aplikasi', t: 'select', opsi: b.peran.map(function (p) { return [p.id, p.nama]; }), v: r.role || 'ANGGOTA', kosong: false, attr: bolehPeran ? '' : 'disabled', bantu: bolehPeran ? '' : 'Mengubah peran perlu izin Pengaturan' }) + medan({ n: 'status', l: 'Status', t: 'select', opsi: ['Aktif', 'Cuti', 'Nonaktif'], v: r.status || 'Aktif', kosong: false }) + medan({ n: 'bergabung', l: 'Tanggal bergabung', t: 'date', v: r.bergabung || hariIni() }) + '</div>' +
+      '<div class="grid g2">' + medan({ n: 'daerah_id', l: 'DPU asal', t: 'select', opsi: b.daerah.map(function (d) { return [d.id, d.nama]; }), v: dzAwal, wajib: true, attr: kunciDz ? 'disabled' : '' }) +
+      '<div class="medan"><label for="fKed">Kedudukan dalam organisasi <span class="wajib">*</span></label><select class="inp" id="fKed" name="role"' + (bolehPeran ? '' : ' disabled') + '>' + opsiKedudukan(dzAwal, terisi, r.id, roleAwal) + '</select>' +
+      '<span class="bantu" id="bantuKed">' + (bolehPeran ? 'Menentukan hak akses aplikasi dan jabatan secara otomatis.' : 'Mengubah kedudukan perlu izin Pengaturan (Superadmin).') + '</span><span class="galat" hidden></span></div></div>' +
+      '<div class="medan"><label for="fJab">Jabatan organisasi</label><input class="inp" id="fJab" name="jabatan" list="dlJab" value="' + esc(r.jabatan || '') + '"><datalist id="dlJab"></datalist><span class="bantu" id="bantuJab"></span><span class="galat" hidden></span></div>' +
+      '<div class="grid g2">' + medan({ n: 'status', l: 'Status', t: 'select', opsi: ['Aktif', 'Cuti', 'Nonaktif'], v: r.status || 'Aktif', kosong: false }) + medan({ n: 'bergabung', l: 'Tanggal bergabung', t: 'date', v: r.bergabung || hariIni() }) + '</div>' +
       medan({ n: 'terverifikasi', l: 'Data anggota sudah diverifikasi', t: 'checkbox', v: r.id ? r.terverifikasi : true }),
-    simpan: function (d) { d.id = r.id; if (Sesi.terkunciDaerah()) d.daerah_id = b.me.daerah_id; if (!bolehPeran) delete d.role; return T('anggota.simpan', d).then(function (x) { toast(r.id ? 'Data anggota diperbarui' : 'Anggota ditambahkan', 'ok'); if (x.info) setTimeout(function () { toast(x.info, 'ok'); }, 400); if (selesai) selesai(); }); } });
+    simpan: function (d) {
+      d.id = r.id; if (kunciDz) d.daerah_id = b.me.daerah_id; if (!bolehPeran) delete d.role;
+      return T('anggota.simpan', d).then(function (x) { Data.setelahTulis(); toast(r.id ? 'Data anggota diperbarui' : 'Anggota ditambahkan', 'ok'); if (x.info) setTimeout(function () { toast(x.info, 'ok'); }, 400); if (selesai) selesai(); });
+    } });
+  var selDz = $('[name=daerah_id]', m.el), selKed = $('#fKed', m.el), jab = $('#fJab', m.el);
+  var segarkan = function (gantiOpsi) {
+    var dz = kunciDz ? b.me.daerah_id : selDz.value, role = selKed.value;
+    if (gantiOpsi) { selKed.innerHTML = opsiKedudukan(dz, terisi, r.id, role); if (selKed.selectedOptions[0] && selKed.selectedOptions[0].disabled) selKed.value = 'ANGGOTA'; role = selKed.value; }
+    var k = kedudukanDari(role), oto = jabatanOtomatis(role, dz), namaDz = dz ? Sesi.daerahNama(dz) : 'DPU';
+    jab.readOnly = oto !== null; jab.classList.toggle('terkunci', oto !== null);
+    if (oto !== null) jab.value = oto || '';
+    else if (k && k.tingkat === 'DPU' && (!jab.value || /^Anggota Biasa$/.test(jab.value) || jabatanOtomatisLama(jab.value))) jab.value = 'Wakil Ketua ' + namaDz;
+    else if (role === 'SUPERADMIN' && (!jab.value || jabatanOtomatisLama(jab.value))) jab.value = 'Admin Sistem';
+    $('#dlJab', m.el).innerHTML = (k && k.tingkat === 'DPU' ? ['Wakil Ketua', 'Wakil Sekretaris', 'Wakil Bendahara', 'Ketua Bidang Organisasi', 'Ketua Bidang Advokasi', 'Pengurus'].map(function (x) { return x + ' ' + namaDz; }) : []).map(function (x) { return '<option value="' + esc(x) + '">'; }).join('');
+    var h = terisi[k && k.tingkat === 'DPU' ? role + '|' + dz : role];
+    $('#bantuJab', m.el).innerHTML = oto !== null ? 'Diisi otomatis sesuai kedudukan.' + (h && h.id !== r.id ? ' <b style="color:var(--bahaya)">Kedudukan ini sudah dipegang ' + esc(h.nama) + '.</b>' : '') : k && k.bebas ? 'Tulis jabatannya, mis. Wakil Ketua atau Ketua Bidang.' : '';
+  };
+  var jabatanOtomatisLama = function (v) { return (b.kedudukan || []).some(function (k) { return !k.bebas && (k.tingkat === 'DPU' ? v.indexOf(k.label + ' ') === 0 && /DPU/.test(v) : v === k.label); }); };
+  selDz.addEventListener('change', function () { segarkan(true); }); selKed.addEventListener('change', function () { segarkan(false); });
+  if (!jab.value && roleAwal === 'ANGGOTA') jab.value = 'Anggota Biasa';
+  segarkan(false);
+  Q('anggota.kedudukan', {}, { ttl: 15000 }).then(function (x) { terisi = x || {}; if (document.body.contains(selKed)) segarkan(true); }).catch(function () { });
 }
 AksiCepat['anggota-baru'] = function () { formAnggota({}, function () { if (Router.saat && Router.saat.def.id === 'anggota') Router.tampilkan({ diam: true }); }); };
 function imporAnggota(selesai) {

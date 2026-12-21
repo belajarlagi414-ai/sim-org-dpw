@@ -1,4 +1,4 @@
-/* SIM-ORG DPW — halaman organisasi: Surat (daftar, editor + pratinjau A4, persetujuan, PDF ber-QR,
+/* SIM-ORG DPW — halaman organisasi: Surat (daftar, editor + pratinjau A4, kop surat, cetak, persetujuan, PDF,
  * surat masuk & disposisi), Dokumen Resmi, Kegiatan (daftar, kalender, detail, foto, absensi), Profil & Struktur. */
 'use strict';
 var JALUR_SURAT = { organisasi: { modul: 'surat_org', label: 'Surat Organisasi', ttd2: 'Sekretaris DPW' }, keuangan: { modul: 'surat_keu', label: 'Surat Keuangan', ttd2: 'Bendahara DPW' } };
@@ -18,22 +18,105 @@ function logoDataUrl() {
   return fetch('img/logo.png').then(function (r) { return r.blob(); }).then(function (b) { return new Promise(function (ok) { var f = new FileReader(); f.onload = function () { _logoUrl = f.result; ok(_logoUrl); }; f.readAsDataURL(b); }); }).catch(function () { return 'img/logo.png'; });
 }
 
+/* ---------- Kop surat: diatur di menu Surat → Kop Surat (tersimpan di server, logo di Drive) ---------- */
+function kopSurat() { return Q('kop.get', {}, { ttl: 300000 }); }
+function bolehUbahKop() { return Sesi.boleh('surat_org', 'u') || Sesi.boleh('surat_keu', 'u') || Sesi.boleh('pengaturan', 'u'); }
+function kopDariBranding() {
+  var b = (Sesi.boot || {}).branding || {};
+  return { baris1: String(b.NAMA_ORG || '').toUpperCase(), baris2: ('DEWAN PIMPINAN WILAYAH ' + String(b.NAMA_DPW || '').replace(/^DPW\s*/i, '')).toUpperCase(), baris3: [b.ALAMAT, b.TELP ? 'Telp. ' + b.TELP : '', b.EMAIL].filter(Boolean).join(' · '), baris4: '',
+    ukuran1: 14, ukuran2: 13, ukuran3: 9.5, huruf: 'serif', garis: 'ganda', tinggi_logo: 62, logo_kiri: 'bawaan', logo_kanan: '' };
+}
+function htmlKop(k, o) {
+  k = k || kopDariBranding(); o = o || {};
+  var garis = { ganda: '3px double #000', tebal: '2.5px solid #000', tipis: '1px solid #000', tanpa: '0' }[k.garis] || '3px double #000';
+  var huruf = k.huruf === 'sans' ? 'Arial,Helvetica,sans-serif' : '\'Times New Roman\',Times,serif', tl = Number(k.tinggi_logo) || 62;
+  var logo = function (nilai, url) { var src = nilai === 'bawaan' ? (o.logo || 'img/logo.png') : nilai ? url : ''; return src ? '<img src="' + esc(src) + '" alt="" style="height:' + tl + 'px;width:auto;max-width:' + (tl * 1.6) + 'px;object-fit:contain">' : ''; };
+  var kiri = logo(k.logo_kiri, k.logo_kiri_url), kanan = logo(k.logo_kanan, k.logo_kanan_url), seimbang = kiri || kanan;
+  var baris = function (t, ukuran, tebal) { return t ? '<div style="font-size:' + ukuran + 'pt;line-height:1.25;' + (tebal ? 'font-weight:700;' : '') + '">' + esc(t) + '</div>' : ''; };
+  return '<div class="kop" style="display:flex;align-items:center;gap:14px;border-bottom:' + garis + ';padding-bottom:10px;margin-bottom:14px;font-family:' + huruf + '">' +
+    (seimbang ? '<div style="flex:0 0 ' + Math.round(tl * 1.25) + 'px;display:flex;justify-content:flex-start">' + kiri + '</div>' : '') +
+    '<div style="flex:1;text-align:center">' + baris(k.baris1, k.ukuran1 || 14, true) + baris(k.baris2, k.ukuran2 || 13, true) + baris(k.baris3, k.ukuran3 || 9.5) + baris(k.baris4, k.ukuran3 || 9.5) + '</div>' +
+    (seimbang ? '<div style="flex:0 0 ' + Math.round(tl * 1.25) + 'px;display:flex;justify-content:flex-end">' + kanan + '</div>' : '') + '</div>';
+}
+
 /* ---------- Rakit HTML A4 surat (dipakai pratinjau, cetak, dan PDF server) ---------- */
+var STATUS_FINAL_SURAT = ['Disetujui', 'Terkirim', 'Arsip'];
 function htmlSurat(s, o) {
-  o = o || {}; var k = s.kop || {}, b = (Sesi.boot || {}).branding || {}, ttd1 = s.ttd1 || {}, ttd2 = s.ttd2 || {};
+  o = o || {}; var b = (Sesi.boot || {}).branding || {}, ttd1 = s.ttd1 || {}, ttd2 = s.ttd2 || {}, J = JALUR_SURAT[s.jalur || 'organisasi'];
   var nomor = s.nomor || '…/' + (b.KODE_DPW || 'DPW') + '/' + (s.jalur === 'keuangan' ? 'KEU' : 'ORG') + '/' + BULAN_ROMAWI[new Date().getMonth()] + '/' + new Date().getFullYear();
-  var lamp = (s.lampiran || []).length, qr = o.qr ? '<img src="' + o.qr + '" width="72" height="72" alt="QR">' : s.qr && window.qrcode ? qrSvg(urlVerifikasi(s.qr), 72) : 'QR terbit setelah disetujui';
-  var gaya = o.pdf ? 'font-family:\'Times New Roman\',serif;color:#000;font-size:12pt;line-height:1.5;' : '';
-  var tujuan = esc(s.tujuan || '[Tujuan surat]').replace(/\n/g, '<br>');
-  return '<div class="a4" style="' + gaya + (o.pdf ? 'width:auto;min-height:0;box-shadow:none;padding:0;font-size:12pt' : '') + '">' +
-    '<div class="kop" style="display:flex;align-items:center;gap:14px;border-bottom:3px double #000;padding-bottom:10px;margin-bottom:14px"><img src="' + (o.logo || 'img/logo.png') + '" width="62" height="62" alt=""><div style="flex:1;text-align:center"><b style="display:block;font-size:14pt">' + esc((k.org || b.NAMA_ORG || '').toUpperCase()) + '</b><b style="display:block;font-size:13pt">DEWAN PIMPINAN WILAYAH ' + esc(String(k.dpw || b.NAMA_DPW || '').replace(/^DPW\s*/i, '').toUpperCase()) + '</b><small style="display:block;font-size:9.5pt">' + esc((k.alamat || b.ALAMAT || '') + ' · Telp. ' + (k.telp || b.TELP || '') + ' · ' + (k.email || b.EMAIL || '')) + '</small></div></div>' +
-    '<table class="meta" style="border-collapse:collapse"><tr><td>Nomor</td><td>: ' + esc(nomor) + '</td></tr><tr><td>Sifat</td><td>: ' + esc(s.sifat || 'Biasa') + '</td></tr><tr><td>Lampiran</td><td>: ' + (lamp ? lamp + ' berkas' : '-') + '</td></tr><tr><td>Perihal</td><td>: <b>' + esc(s.perihal || '[Perihal]') + '</b></td></tr></table>' +
+  var lamp = (s.lampiran || []).length, tujuan = esc(s.tujuan || '[Tujuan surat]').replace(/\n/g, '<br>');
+  var gaya = o.pdf ? 'font-family:\'Times New Roman\',serif;color:#000;font-size:12pt;line-height:1.5;width:auto;min-height:0;box-shadow:none;padding:0;' : '';
+  var tanda = o.draf ? '<div aria-hidden="true" style="position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;overflow:hidden"><span style="transform:rotate(-32deg);font:700 110px/1 Arial,sans-serif;letter-spacing:12px;color:rgba(0,0,0,.07)">DRAF</span></div>' : '';
+  var kolomTtd = function (t, jabatan) { return '<div style="flex:0 1 46%">' + esc(t.jabatan || jabatan) + '<br><br><br><br><b><u>' + esc(t.nama || '(' + jabatan + ')') + '</u></b>' + (t.nip ? '<br>NIP. ' + esc(t.nip) : '') + '</div>'; };
+  return '<div class="a4" style="position:relative;' + gaya + '">' + tanda + htmlKop(o.kop, o) +
+    '<table class="meta" style="border-collapse:collapse">' + [['Nomor', esc(nomor)], ['Sifat', esc(s.sifat || 'Biasa')], ['Lampiran', lamp ? lamp + ' berkas' : '-'], ['Perihal', '<b>' + esc(s.perihal || '[Perihal]') + '</b>']].map(function (x) { return '<tr><td style="padding:1px 12px 1px 0;vertical-align:top">' + x[0] + '</td><td style="padding:1px 0;vertical-align:top">: ' + x[1] + '</td></tr>'; }).join('') + '</table>' +
     '<p style="margin-top:12px">' + esc(tglPanjang(s.tanggal || hariIni())) + '</p><p style="margin-top:8px">Kepada Yth.<br><b>' + tujuan + '</b><br>di Tempat</p>' +
     '<div class="isi-surat" style="white-space:pre-wrap;margin:12px 0;text-align:justify">' + esc(s.isi || '') + '</div>' +
-    '<div class="ttd-blok" style="display:flex;justify-content:space-between;gap:20px;margin-top:22px;text-align:center"><div style="flex:1">' + esc(ttd1.jabatan || 'Ketua DPW') + '<br><br><br><b><u>' + esc(ttd1.nama || '(Ketua DPW)') + '</u></b><br>' + (ttd1.nip ? 'NIP. ' + esc(ttd1.nip) : '') + '</div>' +
-    '<div style="flex:0 0 auto"><div class="qr" style="width:72px;height:72px;margin:6px auto;display:grid;place-items:center;' + (s.qr || o.qr ? '' : 'border:1px dashed #999;font-size:8pt;color:#777') + '">' + qr + '</div><small style="font-size:7.5pt">Pindai untuk verifikasi</small></div>' +
-    '<div style="flex:1">' + esc(ttd2.jabatan || JALUR_SURAT[s.jalur || 'organisasi'].ttd2) + '<br><br><br><b><u>' + esc(ttd2.nama || '(' + JALUR_SURAT[s.jalur || 'organisasi'].ttd2 + ')') + '</u></b><br>' + (ttd2.nip ? 'NIP. ' + esc(ttd2.nip) : '') + '</div></div>' +
+    '<div class="ttd-blok" style="display:flex;justify-content:space-between;gap:24px;margin-top:22px;text-align:center;break-inside:avoid">' + kolomTtd(ttd1, 'Ketua DPW') + kolomTtd(ttd2, J.ttd2) + '</div>' +
     (s.tembusan ? '<p style="margin-top:16px;font-size:10.5pt">Tembusan:<br>' + esc(s.tembusan).replace(/\n/g, '<br>') + '</p>' : '') + '</div>';
+}
+/* Cetak surat apa pun statusnya. Surat yang belum disetujui boleh diberi tanda air DRAF. */
+function cetakSurat(s) {
+  var jalan = function (draf) {
+    return Promise.all([kopSurat(), logoDataUrl()]).then(function (h) {
+      cetakHtml('<div style="max-width:720px;margin:0 auto">' + htmlSurat(s, { kop: h[0], logo: h[1], pdf: true, draf: draf }) + '</div>', s.nomor || ('Draf - ' + (s.perihal || 'Surat')));
+    }).catch(galatKe);
+  };
+  if (STATUS_FINAL_SURAT.indexOf(s.status) >= 0) return jalan(false);
+  Modal.form({ judul: 'Cetak Draf Surat', labelSimpan: 'Cetak', ikonSimpan: 'printer',
+    isi: '<p class="bantu" style="margin-bottom:10px">Surat ini berstatus <b>' + esc(s.status || 'Draf') + '</b> dan belum bernomor resmi.</p>' + medan({ n: 'draf', l: 'Beri tanda air "DRAF" pada cetakan', t: 'checkbox', v: true }),
+    simpan: function (d) { jalan(!!d.draf); } });
+}
+/* Penyunting kop surat dengan pratinjau langsung. */
+function editorKop() {
+  return kopSurat().then(function (awal) {
+    var k = Object.assign({}, awal), logoBaru = {};
+    var pilihanLogo = function (sisi) {
+      var v = k['logo_' + sisi], nama = sisi === 'kiri' ? 'Logo kiri' : 'Logo kanan';
+      return '<div class="medan"><label>' + nama + '</label><div class="segmen" data-logo="' + sisi + '">' + [['bawaan', 'Logo SP PLN'], ['unggah', 'Unggah gambar'], ['', 'Tanpa logo']].map(function (x) {
+        var aktif = x[0] === 'unggah' ? v && v !== 'bawaan' : v === x[0]; return '<button type="button" data-v="' + x[0] + '" class="' + (aktif ? 'aktif' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>' +
+        '<span class="bantu" data-ket="' + sisi + '">' + (v && v !== 'bawaan' ? 'Gambar terunggah dipakai. Klik "Unggah gambar" untuk mengganti.' : 'PNG/JPG, latar transparan paling rapi.') + '</span></div>';
+    };
+    var opsiUkuran = function (n, v) { return medan({ n: n, l: n === 'ukuran1' ? 'Ukuran baris 1' : n === 'ukuran2' ? 'Ukuran baris 2' : 'Ukuran baris 3–4', t: 'select', kosong: false, v: String(v), opsi: (n === 'ukuran3' ? [8, 8.5, 9, 9.5, 10, 10.5, 11] : [11, 12, 13, 14, 15, 16, 18]).map(function (x) { return [String(x), x + ' pt']; }) }); };
+    var m = Modal.form({ judul: 'Kop Surat', lebar: 'sangat-lebar', labelSimpan: 'Simpan Kop Surat', ikonSimpan: 'save',
+      isi: '<div class="kop-editor"><div class="grid">' +
+        medan({ n: 'baris1', l: 'Baris 1 (nama organisasi)', v: k.baris1, wajib: true }) + medan({ n: 'baris2', l: 'Baris 2 (tingkat / wilayah)', v: k.baris2 }) +
+        medan({ n: 'baris3', l: 'Baris 3 (alamat, telepon, email)', t: 'textarea', baris: 2, v: k.baris3 }) + medan({ n: 'baris4', l: 'Baris 4 (opsional)', v: k.baris4, ph: 'Contoh: Website atau nomor SK' }) +
+        '<div class="grid g3">' + opsiUkuran('ukuran1', k.ukuran1) + opsiUkuran('ukuran2', k.ukuran2) + opsiUkuran('ukuran3', k.ukuran3) + '</div>' +
+        '<div class="grid g3">' + medan({ n: 'huruf', l: 'Jenis huruf', t: 'select', kosong: false, v: k.huruf, opsi: [['serif', 'Times New Roman'], ['sans', 'Arial']] }) +
+        medan({ n: 'garis', l: 'Garis bawah kop', t: 'select', kosong: false, v: k.garis, opsi: [['ganda', 'Garis ganda'], ['tebal', 'Garis tebal'], ['tipis', 'Garis tipis'], ['tanpa', 'Tanpa garis']] }) +
+        medan({ n: 'tinggi_logo', l: 'Tinggi logo', t: 'select', kosong: false, v: String(k.tinggi_logo), opsi: [40, 50, 56, 62, 70, 80, 90].map(function (x) { return [String(x), x + ' px']; }) }) + '</div>' +
+        pilihanLogo('kiri') + pilihanLogo('kanan') +
+        '<button type="button" class="tautan" data-reset style="justify-self:start">' + ikon('rotate-ccw') + ' Kembalikan ke kop bawaan</button>' +
+        '</div><div><small class="label-kecil">Pratinjau</small><div class="a4-wrap kop-pratinjau" id="pratKop"></div></div></div>',
+      simpan: function (d) {
+        d.logo_kiri = logoBaru.kiri || (k.logo_kiri && k.logo_kiri !== 'bawaan' ? 'tetap' : k.logo_kiri);
+        d.logo_kanan = logoBaru.kanan || (k.logo_kanan && k.logo_kanan !== 'bawaan' ? 'tetap' : k.logo_kanan);
+        return T('kop.simpan', d).then(function () { toast('Kop surat disimpan', 'ok'); Router.segarkanDiam(true); });
+      } });
+    var form = $('form', m.el);
+    var gambar = debounce(function () {
+      var d = ambilForm(form), x = Object.assign({}, k, d, { ukuran1: +d.ukuran1, ukuran2: +d.ukuran2, ukuran3: +d.ukuran3, tinggi_logo: +d.tinggi_logo });
+      logoDataUrl().then(function (logo) { pratinjauA4($('#pratKop', m.el), htmlSurat({ jalur: 'organisasi', perihal: 'Contoh perihal surat', tujuan: 'Seluruh Ketua DPU', sifat: 'Biasa', isi: 'Dengan hormat,\n\nIni contoh isi surat untuk melihat tampilan kop.\n\nDemikian disampaikan.', tanggal: hariIni() }, { kop: x, logo: logo })); });
+    }, 120);
+    form.addEventListener('input', gambar); form.addEventListener('change', gambar);
+    m.el.addEventListener('click', function (e) {
+      var tb = e.target.closest('[data-logo] button'); if (tb) {
+        var sisi = tb.parentNode.getAttribute('data-logo'), v = tb.getAttribute('data-v');
+        var tandai = function () { $$('button', tb.parentNode).forEach(function (x) { x.classList.toggle('aktif', x === tb); }); };
+        if (v !== 'unggah') { k['logo_' + sisi] = v; delete logoBaru[sisi]; tandai(); $('[data-ket="' + sisi + '"]', m.el).textContent = v ? 'Logo bawaan SP PLN dipakai.' : 'Tanpa logo di sisi ini.'; gambar(); return; }
+        pilihBerkas({ accept: 'image/png,image/jpeg,image/webp' }).then(function (fs) { if (!fs[0]) return; return bacaBerkas(fs[0], { sisi: 600, mutu: 0.9, kompres: !/png/.test(fs[0].type) }); }).then(function (f) {
+          if (!f) return; if (f.ukuran > 1048576) throw new ApiError('VALIDATION', 'Ukuran logo maksimal 1 MB.');
+          logoBaru[sisi] = { nama: f.nama, mime: f.mime, data: f.data }; k['logo_' + sisi] = 'unggah'; k['logo_' + sisi + '_url'] = f.url || ('data:' + f.mime + ';base64,' + f.data);
+          tandai(); $('[data-ket="' + sisi + '"]', m.el).textContent = 'Gambar baru: ' + f.nama + ' (tersimpan saat Simpan)'; gambar();
+        }).catch(galatKe);
+      }
+      if (e.target.closest('[data-reset]')) konfirmasi({ judul: 'Kembalikan kop bawaan?', pesan: 'Kop surat kembali memakai nama organisasi, alamat, telepon, dan email dari Pengaturan, dengan logo SP PLN.', label: 'Kembalikan' }).then(function (ya) {
+        if (ya) T('kop.simpan', { reset: true }).then(function () { m.tutup(); toast('Kop surat dikembalikan ke bawaan', 'ok'); Router.segarkanDiam(true); }, galatKe);
+      });
+    });
+    setTimeout(gambar, 60);
+  }).catch(galatKe);
 }
 
 /* Pratinjau A4 dirender pada lebar kertas asli (794 px) lalu diskalakan agar pas di kolom. */
@@ -51,26 +134,29 @@ AksiCepat['surat-org'] = function () { buatDrafSurat('organisasi'); };
 AksiCepat['surat-keu'] = function () { buatDrafSurat('keuangan'); };
 Router.daftar('surat', {
   judul: 'Daftar Surat', kerangka: 'tabel', cek: function () { return Sesi.boleh('surat_org') || Sesi.boleh('surat_keu'); },
-  muat: function (q) { var j = q.jalur || (Sesi.boleh('surat_org') ? 'organisasi' : 'keuangan'); return [['surat.list', { jalur: j === 'masuk' ? '' : j, arah: j === 'masuk' ? 'masuk' : 'keluar', status: q.status || '', q: q.q || '', hal: Number(q.hal) || 1 }]]; },
+  muat: function (q) { var j = q.jalur || (Sesi.boleh('surat_org') ? 'organisasi' : 'keuangan'); return [['surat.list', { jalur: j === 'masuk' ? '' : j, arah: j === 'masuk' ? 'masuk' : 'keluar', status: q.status || '', q: q.q || '', hal: Number(q.hal) || 1 }], ['kop.get', {}]]; },
   render: function (ctx) {
     var q = ctx.q, p = this.muat(q)[0][1], jalur = q.jalur || (Sesi.boleh('surat_org') ? 'organisasi' : 'keuangan'), masuk = jalur === 'masuk';
     var modul = masuk ? (Sesi.boleh('surat_org', 'b') ? 'surat_org' : 'surat_keu') : JALUR_SURAT[jalur].modul;
     ctx.aksi('jalur', function (b) { ctx.ganti({ jalur: b.getAttribute('data-j'), status: '', q: '', hal: '' }); });
     ctx.aksi('status', function (b) { ctx.ganti({ status: b.getAttribute('data-s'), hal: '' }); });
     ctx.aksi('hal', function (b) { ctx.ganti({ hal: b.getAttribute('data-hal') }); });
-    ctx.aksi('buka', function (b) { Router.ke('surat-edit', { id: b.getAttribute('data-id') }); });
+    ctx.aksi('buka', function (b, e) { if (e.target.closest('[data-aksi="cetak-baris"]')) return; Router.ke('surat-edit', { id: b.getAttribute('data-id') }); });
+    ctx.aksi('cetak-baris', function (b) { b.classList.add('muat'); Q('surat.get', { id: b.getAttribute('data-id') }).then(function (s) { b.classList.remove('muat'); cetakSurat(s); }, function (er) { b.classList.remove('muat'); galatKe(er); }); });
+    ctx.aksi('kop', function () { editorKop(); });
     ctx.aksi('baru', function () { masuk ? formSuratMasuk(function () { Router.tampilkan({ diam: true }); }) : buatDrafSurat(jalur); });
     ctx.on('keydown', '#cariSurat', function (x, e) { if (e.key === 'Enter') ctx.ganti({ q: x.value.trim(), hal: '' }); });
     ctx.aksi('ekspor', function () { Q('surat.list', Object.assign({}, p, { per: 5000, hal: 1 }), { ttl: 0 }).then(function (d) { return eksporExcel('surat-' + jalur + '.xlsx', [{ nama: 'Surat', rows: d.rows.map(function (r) { return { Nomor: r.nomor, Perihal: r.perihal, Jenis: r.jenis, Tujuan: r.tujuan || r.asal, Tanggal: r.tanggal, Status: r.status, Pembuat: r.pembuat }; }) }]); }).catch(galatKe); });
-    return Q('surat.list', p).then(function (d) {
-      if (ctx.basi()) return;
+    return Promise.all([Q('surat.list', p), kopSurat().catch(function () { return null; })]).then(function (h) {   // kop ikut 1 batch: editor & cetak langsung siap
+      var d = h[0]; if (ctx.basi()) return;
       var urutan = masuk ? ['Diterima', 'Didisposisi', 'Arsip'] : STATUS_SURAT, al = d.alur || {};
       if (masuk) { al = { Diterima: 0, Didisposisi: 0, Arsip: 0 }; }
       var kol = [{ l: 'Nomor', r: function (r) { return '<b style="font-weight:600;white-space:nowrap">' + esc(r.nomor || (r.status === 'Draf' ? 'Belum bernomor' : '—')) + '</b>'; } },
         { l: 'Perihal', r: function (r) { return '<div style="min-width:220px"><b style="font-weight:600">' + esc(r.perihal) + '</b><small style="display:block;color:var(--redup)">' + esc(r.jenis + (r.sifat && r.sifat !== 'Biasa' ? ' · ' + r.sifat : '')) + '</small></div>'; } },
         { l: masuk ? 'Asal' : 'Tujuan', r: function (r) { return '<span style="font-size:12.5px">' + esc(masuk ? r.asal : r.tujuan) + '</span>'; } }, { l: 'Tanggal', r: function (r) { return '<span style="white-space:nowrap">' + tgl(r.tanggal) + '</span>'; } },
         { l: 'Status', r: function (r) { return lencanaStatus(r.status); } }, { l: masuk ? 'Pencatat' : 'Penanda Tangan', r: function (r) { return masuk ? esc(r.pembuat) : '<span class="tumpuk">' + (r.ttd || []).map(function (i) { return '<span class="av k" style="background:' + warnaDari(i) + '">' + esc(i) + '</span>'; }).join('') + '</span>'; } }];
-      ctx.el.innerHTML = '<div class="kepala"><div><h1>Daftar Surat</h1><p>Kelola surat organisasi, surat keuangan, dan disposisi surat masuk</p></div><div class="aksi"><button class="btn btn-garis" data-aksi="ekspor">' + ikon('download') + 'Ekspor</button>' + (Sesi.boleh(modul, 'b') ? '<button class="btn btn-primer" data-aksi="baru">' + ikon('plus') + (masuk ? 'Catat Surat Masuk' : 'Buat Draf Surat') + '</button>' : '') + '</div></div>' +
+      if (!masuk) kol.push({ l: 'Cetak', kelas: 'tengah', r: function (r) { return '<button class="btn-ikon" data-aksi="cetak-baris" data-id="' + esc(r.id) + '" aria-label="Cetak ' + esc(r.status === 'Draf' ? 'draf' : 'surat') + '" title="Cetak ' + esc(r.status === 'Draf' ? 'draf' : 'surat') + '">' + ikon('printer') + '</button>'; } });
+      ctx.el.innerHTML = '<div class="kepala"><div><h1>Daftar Surat</h1><p>Kelola surat organisasi, surat keuangan, dan disposisi surat masuk</p></div><div class="aksi">' + (!masuk && bolehUbahKop() ? '<button class="btn btn-garis" data-aksi="kop">' + ikon('panel-top') + 'Kop Surat</button>' : '') + '<button class="btn btn-garis" data-aksi="ekspor">' + ikon('download') + 'Ekspor</button>' + (Sesi.boleh(modul, 'b') ? '<button class="btn btn-primer" data-aksi="baru">' + ikon('plus') + (masuk ? 'Catat Surat Masuk' : 'Buat Draf Surat') + '</button>' : '') + '</div></div>' +
         '<div class="tab-garis">' + tabJalur().map(function (t) { return '<button data-aksi="jalur" data-j="' + t[0] + '" class="' + (t[0] === jalur ? 'aktif' : '') + '">' + t[1] + '</button>'; }).join('') + '</div>' +
         (masuk ? '' : '<section class="kartu" style="margin-bottom:16px"><div class="kartu-kepala"><h2>Alur Surat</h2><span class="kanan" style="font-size:12.5px;color:var(--teks-2)">Total <b>' + d.aktif_bulan_ini + '</b> surat aktif bulan ini</span></div><div class="kartu-isi"><div class="alur-mini" style="grid-template-columns:repeat(auto-fit,minmax(92px,1fr))">' + urutan.map(function (s) { return '<div' + (q.status === s ? ' style="border-color:var(--kuning);background:var(--kuning-muda)"' : '') + '><small>' + s + '</small><b>' + (al[s] || 0) + '</b></div>'; }).join('') + '</div></div></section>') +
         '<section class="kartu"><div class="saring"><div class="baris-chip"><button class="chip' + (!q.status ? ' aktif' : '') + '" data-aksi="status" data-s="">Semua</button>' + urutan.map(function (s) { return '<button class="chip' + (q.status === s ? ' aktif' : '') + '" data-aksi="status" data-s="' + s + '">' + s + '</button>'; }).join('') + '</div><label class="cari" style="margin-left:auto">' + ikon('search') + '<input id="cariSurat" placeholder="Cari nomor, perihal, tujuan…" value="' + esc(q.q || '') + '"></label></div>' +
@@ -101,19 +187,21 @@ function disposisiSurat(id, selesai) {
 /* ================= EDITOR & DETAIL SURAT ================= */
 Router.daftar('surat-edit', {
   judul: 'Editor Surat', kerangka: 'kartu', menu: 'surat',
-  muat: function (q) { return q.id ? [['surat.get', { id: q.id }]] : []; },
+  muat: function (q) { return (q.id ? [['surat.get', { id: q.id }]] : []).concat([['kop.get', {}]]); },
   render: function (ctx) {
     var q = ctx.q, st = ctx.st;
     var mulai = q.id ? Q('surat.get', { id: q.id }) : Promise.resolve({ id: '', arah: 'keluar', jalur: q.jalur || 'organisasi', status: 'Draf', jenis: 'Surat Undangan', sifat: 'Biasa', tanggal: hariIni(), isi: TEMPLATE_SURAT['Surat Undangan'], lampiran: [], riwayat: [], boleh: { ubah: true }, kop: null, ttd1: null, ttd2: null, baru: true });
     var segar = function (patch) { if (patch && patch.id && !q.id) Router.ke('surat-edit', { id: patch.id }); else Router.tampilkan({ diam: true }); };
-    return mulai.then(function (s) {
+    return Promise.all([mulai, kopSurat().catch(function () { return null; })]).then(function (h) {
+      var s = h[0]; st.kop = h[1];
       if (ctx.basi()) return;
       var masuk = s.arah === 'masuk', ubah = !masuk && s.boleh && s.boleh.ubah, J = JALUR_SURAT[s.jalur || 'organisasi'], lampiranBaru = st.lampiranBaru = st.id === s.id ? st.lampiranBaru || [] : [], hapusLamp = st.id === s.id ? st.hapusLamp || {} : {}; st.id = s.id; st.hapusLamp = hapusLamp;
       if (!s.baru && s.status === 'Diajukan' && s.boleh.setujui && s.pembuat_id !== Sesi.me.id && !st.ditinjau) { st.ditinjau = true; T('surat.tinjau', { id: s.id }, { diam: true, tanpaSegar: true }).then(function () { Data.c[Data.kunci('surat.get', { id: s.id })] && (Data.c[Data.kunci('surat.get', { id: s.id })].basi = true); }).catch(function () { }); s.status = 'Ditinjau'; }
       var tombol = [];
       if (ubah) { tombol.push('<button class="btn btn-garis" data-aksi="simpan">' + ikon('save') + 'Simpan Draf</button>'); tombol.push('<button class="btn btn-primer" data-aksi="ajukan">' + ikon('send') + 'Ajukan ke Ketua</button>'); }
       if (!masuk && ['Diajukan', 'Ditinjau'].indexOf(s.status) >= 0 && s.boleh.setujui) { tombol.push('<button class="btn btn-bahaya-garis" data-aksi="revisi">' + ikon('file-pen-line') + 'Minta Revisi</button>'); tombol.push('<button class="btn btn-primer" data-aksi="setujui">' + ikon('badge-check') + 'Setujui & Terbitkan</button>'); }
-      if (!masuk && ['Disetujui', 'Terkirim', 'Arsip'].indexOf(s.status) >= 0) { tombol.push('<button class="btn btn-garis" data-aksi="cetak">' + ikon('printer') + 'Cetak</button>'); tombol.push('<button class="btn btn-garis" data-aksi="pdf">' + ikon('file-down') + (s.pdf_id ? 'Unduh PDF' : 'Buat PDF') + '</button>'); }
+      if (!masuk && !s.baru) tombol.push('<button class="btn btn-garis" data-aksi="cetak">' + ikon('printer') + (STATUS_FINAL_SURAT.indexOf(s.status) >= 0 ? 'Cetak' : 'Cetak Draf') + '</button>');
+      if (!masuk && STATUS_FINAL_SURAT.indexOf(s.status) >= 0) tombol.push('<button class="btn btn-garis" data-aksi="pdf">' + ikon('file-down') + (s.pdf_id ? 'Unduh PDF' : 'Buat PDF') + '</button>');
       if (!masuk && s.status === 'Disetujui' && Sesi.boleh(J.modul, 'b')) tombol.push('<button class="btn btn-teal" data-aksi="kirim">' + ikon('send') + 'Tandai Terkirim</button>');
       if (masuk && s.boleh.disposisi) tombol.push('<button class="btn btn-primer" data-aksi="disposisi">' + ikon('forward') + 'Disposisi</button>');
       if (masuk && s.file_id) tombol.push('<button class="btn btn-garis" data-aksi="berkas" data-f="' + s.file_id + '">' + ikon('eye') + 'Lihat Pindaian</button>');
@@ -130,16 +218,17 @@ Router.daftar('surat-edit', {
       var riwayat = '<section class="kartu"><div class="kartu-kepala"><h2>Riwayat & Persetujuan</h2></div><div class="kartu-isi">' + (s.catatan_revisi && s.status === 'Revisi' ? '<div class="kotak-warn" style="margin-bottom:14px">' + ikon('file-pen-line') + '<span><b>Catatan revisi:</b> ' + esc(s.catatan_revisi) + '</span></div>' : '') +
         (s.riwayat && s.riwayat.length ? '<div class="linimasa">' + s.riwayat.map(function (r) { return '<div class="' + (/Revisi/.test(r.aksi) ? 'merah' : /Diajukan|Ditinjau/.test(r.aksi) ? 'kuning' : '') + '"><b>' + esc(r.aksi) + '</b><small>' + esc(r.nama + ' · ' + tgl(r.pada) + ' ' + jamDari(r.pada)) + '</small>' + (r.catatan ? '<p>' + esc(r.catatan) + '</p>' : '') + '</div>'; }).join('') + '</div>' : '<p class="bantu">Belum ada riwayat. Simpan draf untuk memulai.</p>') +
         (!masuk ? '<div style="margin-top:16px;display:grid;gap:8px"><small style="font-size:11px;font-weight:600;color:var(--redup);text-transform:uppercase;letter-spacing:.05em">Penanda tangan</small>' + [s.ttd1, s.ttd2].filter(Boolean).map(function (t) { return '<div style="display:flex;gap:10px;align-items:center">' + avatar(t.nama, { kelas: 'k' }) + '<div><b style="font-size:13px">' + esc(t.nama) + '</b><small style="display:block;color:var(--redup);font-size:11.5px">' + esc(t.jabatan || '') + '</small></div></div>'; }).join('') + '</div>' : '') +
-        (s.qr ? '<a class="btn btn-garis kecil" style="margin-top:14px" href="' + esc(urlVerifikasi(s.qr)) + '" target="_blank" rel="noopener">' + ikon('shield-check') + 'Halaman verifikasi</a>' : '') + '</div></section>';
+        (!masuk && bolehUbahKop() ? '<button class="btn btn-garis kecil" style="margin-top:14px" data-aksi="kop">' + ikon('panel-top') + 'Atur Kop Surat</button>' : '') +
+        (s.qr ? '<a class="btn btn-hantu kecil" style="margin-top:8px" href="' + esc(urlVerifikasi(s.qr)) + '" target="_blank" rel="noopener">' + ikon('shield-check') + 'Halaman verifikasi</a>' : '') + '</div></section>';
       ctx.el.innerHTML = '<a class="kembali" href="#/surat?jalur=' + (masuk ? 'masuk' : s.jalur) + '">' + ikon('arrow-left') + 'Kembali ke Daftar Surat</a><div class="kepala"><div><h1 style="font-size:22px">' + esc((s.nomor ? s.nomor + ' — ' : '') + (s.perihal || (s.baru ? 'Draf surat baru' : ''))) + '</h1><p>' + esc((masuk ? 'Surat masuk' : J.label) + (s.pembuat ? ' · dibuat ' + s.pembuat : '')) + ' &nbsp;' + '</p>' + lencanaStatus(s.status) + '</div><div class="aksi">' + tombol.join('') + '</div></div>' +
         '<div class="editor"><div>' + kiri + '</div><div class="a4-wrap" id="pratinjau">' + (masuk ? kosong('mail-open', 'Surat masuk', s.file_id ? 'Gunakan tombol Lihat Pindaian untuk membuka berkas aslinya.' : 'Tidak ada pindaian terlampir.') : '') + '</div><div>' + riwayat + '</div></div>';
       st.s = s;
-      if (!masuk) ctx.nanti(function () { pratinjauA4($('#pratinjau', ctx.el), htmlSurat(s)); if (s.qr) muatSkrip('vendor/qrcode.js').then(function () { if (!ctx.basi()) pratinjauA4($('#pratinjau', ctx.el), htmlSurat(s)); }).catch(function () { }); });
+      if (!masuk) ctx.nanti(function () { pratinjauA4($('#pratinjau', ctx.el), htmlSurat(s, { kop: st.kop, draf: STATUS_FINAL_SURAT.indexOf(s.status) < 0 })); });
     }).then(function () {
       var s = st.s; if (!s) return;
       var form = function () { return $('#fSurat', ctx.el); };
       var data = function () { var d = ambilForm(form()); d.id = s.id; d.jalur = s.jalur; d.lampiran_baru = st.lampiranBaru.map(function (l) { return { nama: l.nama, mime: l.mime, data: l.data }; }); d.lampiran_hapus = Object.keys(st.hapusLamp); return d; };
-      var pratinjau = debounce(function () { var f = form(); if (!f) return; var d = ambilForm(f), x = Object.assign({}, s, d); pratinjauA4($('#pratinjau', ctx.el), htmlSurat(x)); var t = $('#stSimpan', ctx.el); if (t) t.textContent = 'Perubahan belum disimpan'; }, 200);
+      var pratinjau = debounce(function () { var f = form(); if (!f) return; var d = ambilForm(f), x = Object.assign({}, s, d); pratinjauA4($('#pratinjau', ctx.el), htmlSurat(x, { kop: st.kop, draf: true })); var t = $('#stSimpan', ctx.el); if (t) t.textContent = 'Perubahan belum disimpan'; }, 200);
       ctx.on('input', '#fSurat', pratinjau); ctx.on('change', '#fSurat', pratinjau);
       ctx.on('click', '[data-tpl]', function (b) { var f = form(), t = b.getAttribute('data-tpl'); var isi = f.querySelector('[name=isi]'); var go = function () { isi.value = TEMPLATE_SURAT[t]; f.querySelector('[name=jenis]').value = t; $$('[data-tpl]', f).forEach(function (x) { x.classList.toggle('aktif', x === b); }); pratinjau(); }; if (isi.value.trim() && isi.value !== TEMPLATE_SURAT[s.jenis]) konfirmasi({ judul: 'Ganti isi dengan template?', pesan: 'Isi surat saat ini akan diganti dengan template ' + t + '.', label: 'Ganti' }).then(function (ya) { if (ya) go(); }); else go(); });
       var simpan = function (lanjut) {
@@ -154,7 +243,7 @@ Router.daftar('surat-edit', {
       ctx.aksi('berkas', function (b) { T('surat.berkas', { id: s.id, file_id: b.getAttribute('data-f') }, { tanpaSegar: true }).then(function (f) { bukaBase64(f, /pdf|image/.test(f.mime) ? false : true); }, galatKe); });
       ctx.aksi('revisi', function () { konfirmasi({ judul: 'Minta revisi', pesan: 'Pembuat surat akan menerima catatan ini dan dapat memperbaiki draf.', alasan: 'Catatan revisi', ph: 'Contoh: Perbaiki waktu acara menjadi 09.00 WITA.', label: 'Kirim Revisi', bahaya: true }).then(function (c) { if (c) T('surat.revisi', { id: s.id, catatan: c }).then(function () { toast('Revisi diminta', 'ok'); segar(); }, galatKe); }); });
       ctx.aksi('setujui', function (b) {
-        konfirmasi({ judul: 'Setujui & terbitkan surat?', pesan: 'Nomor surat dan QR verifikasi dibuat otomatis, lalu PDF final diarsipkan ke Drive.', label: 'Setujui & Terbitkan' }).then(function (ya) {
+        konfirmasi({ judul: 'Setujui & terbitkan surat?', pesan: 'Nomor surat dibuat otomatis, lalu PDF final diarsipkan ke Drive.', label: 'Setujui & Terbitkan' }).then(function (ya) {
           if (!ya) return; b.classList.add('muat');
           T('surat.setujui', { id: s.id }).then(function (r) { toast('Disetujui · ' + r.nomor, 'ok'); return Q('surat.get', { id: s.id }, { paksa: true }); }).then(function (s2) { return buatPdfSurat(s2).then(function () { toast('PDF final diarsipkan ke Drive', 'ok'); }, function (er) { toast('Surat disetujui, PDF belum dibuat: ' + er.message, 'peringatan'); }); }).then(function () { segar(); }, function (er) { b.classList.remove('muat'); galatKe(er); });
         });
@@ -164,7 +253,8 @@ Router.daftar('surat-edit', {
         var unduh = function (id) { return T('surat.berkas', { id: s.id, file_id: id }, { tanpaSegar: true }).then(function (f) { bukaBase64(f, true); }); };
         (s.pdf_id ? unduh(s.pdf_id) : buatPdfSurat(s).then(function (r) { return unduh(r.pdf_id); })).then(function () { b.classList.remove('muat'); if (!s.pdf_id) segar(); }, function (er) { b.classList.remove('muat'); galatKe(er); });
       });
-      ctx.aksi('cetak', function () { Promise.all([muatSkrip('vendor/qrcode.js'), logoDataUrl()]).then(function (h) { cetakHtml('<div style="max-width:720px;margin:0 auto">' + htmlSurat(s, { logo: h[1], pdf: true, qr: s.qr ? qrDataUrl(urlVerifikasi(s.qr)) : '' }) + '</div>', s.nomor || 'Surat'); }).catch(galatKe); });
+      ctx.aksi('cetak', function () { var f = form(), x = f && s.boleh && s.boleh.ubah ? Object.assign({}, s, ambilForm(f)) : s; cetakSurat(x); });
+      ctx.aksi('kop', function () { editorKop(); });
       ctx.aksi('kirim', function () { T('surat.kirim', { id: s.id }).then(function () { toast('Surat ditandai terkirim', 'ok'); segar(); }, galatKe); });
       ctx.aksi('arsip', function () { konfirmasi({ judul: 'Arsipkan surat?', pesan: 'Surat dipindahkan ke arsip.', label: 'Arsipkan' }).then(function (ya) { if (ya) T('surat.arsip', { id: s.id }).then(function () { toast('Surat diarsipkan', 'ok'); segar(); }, galatKe); }); });
       ctx.aksi('hapus', function () { konfirmasi({ judul: 'Hapus draf?', pesan: 'Draf ini dibatalkan dan dipindahkan ke arsip.', label: 'Hapus', bahaya: true }).then(function (ya) { if (ya) T('surat.hapus', { id: s.id }).then(function () { toast('Draf dibatalkan', 'ok'); Router.ke('surat', { jalur: s.jalur }); }, galatKe); }); });
@@ -173,8 +263,8 @@ Router.daftar('surat-edit', {
   }
 });
 function buatPdfSurat(s) {
-  return Promise.all([muatSkrip('vendor/qrcode.js'), logoDataUrl()]).then(function (h) {
-    var html = '<html><head><meta charset="utf-8"><style>body{font-family:"Times New Roman",serif;font-size:12pt;color:#000;margin:0}table.meta td{padding:1px 8px 1px 0;vertical-align:top}</style></head><body>' + htmlSurat(s, { logo: h[1], pdf: true, qr: s.qr ? qrDataUrl(urlVerifikasi(s.qr)) : '' }) + '</body></html>';
+  return Promise.all([kopSurat(), logoDataUrl()]).then(function (h) {
+    var html = '<html><head><meta charset="utf-8"><style>body{font-family:"Times New Roman",serif;font-size:12pt;color:#000;margin:0}table.meta td{padding:1px 8px 1px 0;vertical-align:top}</style></head><body>' + htmlSurat(s, { kop: h[0], logo: h[1], pdf: true }) + '</body></html>';
     return T('surat.pdf', { id: s.id, html: html }, { batasMs: 90000 });
   });
 }
