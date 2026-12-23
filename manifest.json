@@ -1,7 +1,7 @@
 {
-  "name": "SIM-ORG DPW · Serikat Pekerja PT PLN (Persero)",
+  "name": "SIM-ORG DPW · SP PLN DPW Bali",
   "short_name": "SIM-ORG DPW",
-  "description": "Sistem Informasi Manajemen Organisasi DPW Serikat Pekerja PT PLN (Persero)",
+  "description": "Sistem Informasi Manajemen Organisasi Serikat Pekerja PT PLN (Persero) Indonesia Dewan Pimpinan Wilayah Bali",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

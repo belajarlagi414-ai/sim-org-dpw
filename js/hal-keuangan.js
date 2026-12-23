@@ -1,5 +1,5 @@
 /* SIM-ORG DPW — halaman keuangan: Buku Kas (catat, hapus, impor Excel, tutup buku), Iuran & Validasi
- * (antrean OCR AI, tagihan, rekap tunggakan, jenis & potongan), Iuran Saya (unggah bukti 4 langkah, kwitansi), Laporan. */
+ * (antrean OCR AI, tagihan, rekap tunggakan, input saldo manual, jenis iuran), Iuran Saya (unggah bukti 4 langkah, kwitansi), Laporan. */
 'use strict';
 function opsiDaerah(denganDpw) { var b = Sesi.boot || {}, nm = String(((b.branding || {}).NAMA_DPW) || 'DPW').toUpperCase(); return (denganDpw ? [['DPW', nm]] : []).concat((b.daerah || []).map(function (d) { return [d.id, d.nama]; })); }
 function namaAkun(id) { var a = ((Sesi.boot || {}).akun_kas || []).filter(function (x) { return x.id === id; })[0]; return a ? a.nama : id; }
@@ -151,7 +151,7 @@ function formTerbit(selesai) {
       '<div class="grid g2" data-blok="sekali" hidden>' + medan({ n: 'kode', l: 'Kode tagihan', ph: 'Contoh: INS-RAKERWIL-2026', bantu: 'Kode unik agar tidak terbit ganda' }) + medan({ n: 'nama', l: 'Nama tagihan', ph: 'Contoh: Iuran Insidentil Rakerwil' }) + '</div>' +
       '<div class="medan"><label>Sasaran</label><div class="segmen" style="display:flex">' + [['semua', 'Semua anggota aktif'], ['daerah', 'Per daerah'], ['pilih', 'Pilih anggota']].map(function (s) { return '<button type="button" style="flex:1" data-sas="' + s[0] + '" class="' + (s[0] === sasaran ? 'aktif' : '') + '">' + s[1] + '</button>'; }).join('') + '</div>' +
       '<div class="baris-chip" id="chipD" hidden style="margin-top:8px">' + b.daerah.map(function (d) { return '<button type="button" class="chip" data-d="' + d.id + '">' + esc(d.nama) + '</button>'; }).join('') + '</div><div id="pilihAng" hidden style="margin-top:8px"><label class="cari" style="max-width:none">' + ikon('search') + '<input id="cariAng" placeholder="Cari nama atau NIA…"></label><div id="hasilAng" style="display:grid;gap:4px;max-height:150px;overflow:auto;margin-top:6px"></div><div class="baris-chip" id="chipU" style="margin-top:6px"></div></div></div>' +
-      '<div class="grid g2">' + medan({ n: 'nominal', l: 'Nominal per tagihan', t: 'uang', v: (jenis[0] || {}).nominal, bantu: 'Potongan/beasiswa anggota diterapkan otomatis' }) + medan({ n: 'jatuh_tempo', l: 'Jatuh tempo (opsional)', t: 'date', bantu: 'Kosongkan: tanggal ' + 10 + ' bulan tagihan' }) + '</div>' +
+      '<div class="grid g2">' + medan({ n: 'nominal', l: 'Nominal per tagihan', t: 'uang', v: (jenis[0] || {}).nominal }) + medan({ n: 'jatuh_tempo', l: 'Jatuh tempo (opsional)', t: 'date', bantu: 'Kosongkan: tanggal ' + 10 + ' bulan tagihan' }) + '</div>' +
       '<div class="kartu" id="ringkasTerbit" style="background:var(--permukaan);padding:12px 14px;font-size:13.5px">Klik <b>Hitung</b> untuk melihat jumlah tagihan yang akan dibuat. <button type="button" class="btn btn-garis kecil" data-hitung style="margin-left:8px">Hitung</button></div>',
     simpan: function (d) { var p = payload(d); if (p.periode && !p.periode.length) throw new ApiError('VALIDATION', 'Pilih minimal satu periode.'); return T('iuran.terbit', p).then(function (r) { toast(r.dibuat + ' tagihan diterbitkan (' + rp(r.total) + ')' + (r.dilewati ? ' · ' + r.dilewati + ' sudah ada dilewati' : ''), 'ok'); if (selesai) selesai(); }); } });
   var jSaat = function () { var id = $('[name=jenis_id]', m.el).value; return jenis.filter(function (j) { return j.id === id; })[0] || {}; };
@@ -173,14 +173,17 @@ AksiCepat['tagihan-baru'] = function () { formTerbit(function () { if (Router.sa
 function ikonCek(st) { return st === 'ok' ? '<span class="status-ok">' + ikon('circle-check') + '</span>' : st === 'bad' ? '<span class="status-bad">' + ikon('circle-x') + '</span>' : '<span class="status-warn">' + ikon('triangle-alert') + '</span>'; }
 function tabelCek(cek) { return '<table class="tbl"><thead><tr><th>Data</th><th>Terbaca AI</th><th>Seharusnya</th><th class="tengah">Status</th></tr></thead><tbody>' + cek.map(function (c) { return '<tr' + (c.status === 'warn' ? ' style="background:#FFFBEB"' : c.status === 'bad' ? ' style="background:#FEF2F2"' : '') + '><td><b style="font-weight:600">' + esc(c.label) + '</b>' + (c.catatan ? '<small style="display:block;color:' + (c.status === 'bad' ? 'var(--bahaya)' : '#92400E') + ';font-size:11.5px">' + esc(c.catatan) + '</small>' : '') + '</td><td>' + esc(c.terbaca) + '</td><td style="color:var(--teks-2)">' + esc(c.seharusnya) + '</td><td class="tengah">' + ikonCek(c.status) + '</td></tr>'; }).join('') + '</tbody></table>'; }
 
-var TAB_IURAN = [['antrean', 'Antrean Validasi'], ['tagihan', 'Tagihan'], ['rekap', 'Rekap Tunggakan'], ['atur', 'Jenis & Potongan']];
+var TAB_IURAN = [['antrean', 'Antrean Validasi'], ['tagihan', 'Tagihan'], ['rekap', 'Rekap Tunggakan'], ['saldo', 'Input Saldo'], ['atur', 'Jenis Iuran']];
+/* Tab yang tampil sesuai izin: Input Saldo menulis ke Buku Kas, jadi perlu izin tambah kas. */
+function tabIuranBoleh(t) { return t === 'atur' ? Sesi.boleh('iuran', 'u') : t === 'saldo' ? Sesi.boleh('kas', 'b') : true; }
 Router.daftar('iuran', {
   judul: 'Iuran & Validasi', izin: ['iuran', 'l'], kerangka: 'tabel',
   muat: function (q) {
     var tab = q.tab || 'antrean', dz = Sesi.wilayah;
     if (tab === 'tagihan') return [['iuran.tagihan', { periode: q.periode || periodeIni(), status: q.status || '', jenis: q.jenis || '', q: q.q || '', hal: Number(q.hal) || 1, daerah: dz }]];
     if (tab === 'rekap') return [['iuran.rekap', { periode: q.periode || periodeIni(), daerah: dz }]];
-    if (tab === 'atur') return [['iuran.jenis', {}], ['iuran.potongan.list', {}]];
+    if (tab === 'atur') return [['iuran.jenis', {}]];
+    if (tab === 'saldo') return [['iuran.saldo.info', { daerah: dz }]];
     return [['iuran.antrean', { status: q.status || 'Menunggu', hasil: q.hasil || '', q: q.q || '', daerah: dz }]];
   },
   render: function (ctx) {
@@ -191,7 +194,7 @@ Router.daftar('iuran', {
     ctx.on('change', '[data-f]', function (x) { var o = { hal: '' }; o[x.getAttribute('data-f')] = x.value; ctx.ganti(o); });
     ctx.on('keydown', '#cariIur', function (x, e) { if (e.key === 'Enter') ctx.ganti({ q: x.value.trim(), hal: '' }); });
     var kepala = function (aksi) { return '<div class="kepala"><div><h1>Iuran & Validasi</h1><p>Kelola tagihan iuran anggota, validasi bukti transfer, dan pantau tunggakan daerah.</p></div><div class="aksi">' + (aksi || '') + (Sesi.boleh('iuran', 'b') ? '<button class="btn btn-primer" data-aksi="terbit">' + ikon('plus') + 'Terbitkan Tagihan</button>' : '') + '</div></div>' +
-      '<div class="tab-garis">' + TAB_IURAN.filter(function (t) { return t[0] !== 'atur' || Sesi.boleh('iuran', 'u'); }).map(function (t) { var n = t[0] === 'antrean' ? (Sesi.boot.badge || {}).validasi : 0; return '<button data-aksi="tab" data-tab="' + t[0] + '" class="' + (t[0] === tab ? 'aktif' : '') + '">' + t[1] + (n ? ' (' + n + ')' : '') + '</button>'; }).join('') + '</div>'; };
+      '<div class="tab-garis">' + TAB_IURAN.filter(function (t) { return tabIuranBoleh(t[0]); }).map(function (t) { var n = t[0] === 'antrean' ? (Sesi.boot.badge || {}).validasi : 0; return '<button data-aksi="tab" data-tab="' + t[0] + '" class="' + (t[0] === tab ? 'aktif' : '') + '">' + t[1] + (n ? ' (' + n + ')' : '') + '</button>'; }).join('') + '</div>'; };
 
     if (tab === 'antrean') {
       ctx.aksi('hasil', function (b) { ctx.ganti({ hasil: b.getAttribute('data-h'), id: '' }); });
@@ -222,7 +225,7 @@ Router.daftar('iuran', {
       });
     }
     if (tab === 'tagihan') {
-      ctx.aksi('ekspor', function (b) { b.classList.add('muat'); Q('iuran.tagihan', Object.assign({}, muat[0][1], { per: 5000, hal: 1 }), { ttl: 0 }).then(function (d) { b.classList.remove('muat'); return eksporExcel('tagihan-' + muat[0][1].periode + '.xlsx', [{ nama: 'Tagihan', rows: d.rows.map(function (r) { return { Anggota: r.nama_anggota, NIA: r.nia, Daerah: r.daerah, Tagihan: r.nama, Periode: r.periode_label, Nominal: r.jumlah, Potongan: r.potongan, 'Jatuh Tempo': r.jatuh_tempo, Status: r.status }; }) }]); }).catch(function (er) { b.classList.remove('muat'); galatKe(er); }); });
+      ctx.aksi('ekspor', function (b) { b.classList.add('muat'); Q('iuran.tagihan', Object.assign({}, muat[0][1], { per: 5000, hal: 1 }), { ttl: 0 }).then(function (d) { b.classList.remove('muat'); return eksporExcel('tagihan-' + muat[0][1].periode + '.xlsx', [{ nama: 'Tagihan', rows: d.rows.map(function (r) { return { Anggota: r.nama_anggota, NIA: r.nia, Daerah: r.daerah, Tagihan: r.nama, Periode: r.periode_label, Nominal: r.jumlah, 'Jatuh Tempo': r.jatuh_tempo, Status: r.status }; }) }]); }).catch(function (er) { b.classList.remove('muat'); galatKe(er); }); });
       ctx.aksi('menu', function (b, e) {
         e.stopPropagation(); var r = ctx.st.peta[b.getAttribute('data-id')], buka = ['Belum Bayar', 'Terlambat'].indexOf(r.status) >= 0;
         Menu.buka(b, (buka && Sesi.boleh('iuran', 'h') ? '<button data-pilih="tunai">' + ikon('banknote') + 'Catat bayar tunai</button><button data-pilih="batal" style="color:var(--bahaya)">' + ikon('circle-x') + 'Batalkan tagihan</button>' : '') + (r.bukti_id ? '<button data-pilih="bukti">' + ikon('scan-text') + 'Lihat bukti</button>' : '') + (r.status === 'Lunas' && r.bukti_id ? '<button data-pilih="kwitansi">' + ikon('printer') + 'Cetak kwitansi</button>' : '') || '<div class="notif"><small>Tidak ada aksi</small></div>', { kanan: true, pilih: function (k) {
@@ -240,7 +243,7 @@ Router.daftar('iuran', {
           '<section class="kartu"><div class="kartu-kepala"><h2>Daftar Tagihan ' + esc(labelPeriode(p.periode)) + '</h2><div class="kanan" style="flex-wrap:wrap"><select class="inp kecil" data-f="periode" style="width:auto">' + opsiPeriode(3, 12).map(function (x) { return '<option value="' + x + '"' + (x === p.periode ? ' selected' : '') + '>' + labelPeriode(x) + '</option>'; }).join('') + '</select>' +
           '<select class="inp kecil" data-f="jenis" style="width:auto"><option value="">Semua jenis</option>' + Sesi.boot.jenis_iuran.map(function (j) { return '<option value="' + j.id + '"' + (p.jenis === j.id ? ' selected' : '') + '>' + esc(j.nama) + '</option>'; }).join('') + '</select>' +
           '<select class="inp kecil" data-f="status" style="width:auto"><option value="">Semua status</option>' + ['Belum Bayar', 'Terlambat', 'Menunggu', 'Lunas', 'Gratis'].map(function (s) { return '<option' + (p.status === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select><label class="cari" style="max-width:200px">' + ikon('search') + '<input id="cariIur" placeholder="Nama/NIA…" value="' + esc(p.q) + '"></label></div></div>' +
-          tabel([{ l: 'Anggota', r: function (r) { return '<b style="font-weight:600">' + esc(r.nama_anggota) + '</b>'; } }, { l: 'NIA', k: 'nia' }, { l: 'Daerah', r: function (r) { return '<span style="font-size:12.5px">' + esc(r.daerah) + '</span>'; } }, { l: 'Tagihan', r: function (r) { return esc(r.periode_label) + (r.potongan ? '<small style="display:block;color:var(--teal)">Potongan ' + rp(r.potongan) + '</small>' : ''); } },
+          tabel([{ l: 'Anggota', r: function (r) { return '<b style="font-weight:600">' + esc(r.nama_anggota) + '</b>'; } }, { l: 'NIA', k: 'nia' }, { l: 'Daerah', r: function (r) { return '<span style="font-size:12.5px">' + esc(r.daerah) + '</span>'; } }, { l: 'Tagihan', r: function (r) { return esc(r.periode_label); } },
             { l: 'Nominal', kelas: 'uang', r: function (r) { return rp(r.jumlah); } }, { l: 'Jatuh Tempo', r: function (r) { return tgl(r.jatuh_tempo); } }, { l: 'Status', r: function (r) { return r.status === 'Terlambat' && r.tunggakan_bulan > 1 ? lencana('Tunggakan ' + r.tunggakan_bulan + ' bulan', 'bad') : lencanaStatus(r.status); } },
             { l: '', kelas: 'kanan', r: function (r) { return '<button class="btn-ikon" data-aksi="menu" data-id="' + r.id + '">' + ikon('ellipsis-vertical') + '</button>'; } }], d.rows, { kosong: kosong('receipt', 'Belum ada tagihan', 'Terbitkan tagihan untuk periode ini.', Sesi.boleh('iuran', 'b') ? '<button class="btn btn-primer" data-aksi="terbit">' + ikon('plus') + 'Terbitkan Tagihan</button>' : '') }) + paginasi(d, 'tagihan') + '</section>';
       });
@@ -266,26 +269,69 @@ Router.daftar('iuran', {
             { l: '', kelas: 'kanan', r: function (r) { return Sesi.boleh('iuran', 'b') ? '<button class="btn btn-garis kecil" data-aksi="ingatkan" data-u="' + r.user_id + '">' + ikon('bell') + 'Ingatkan</button>' : ''; } }], d.daftar.slice(0, 200), { kosong: kosong('circle-check', 'Tidak ada tunggakan', 'Semua anggota tertib membayar iuran.') }) + '</section>';
       });
     }
-    // tab atur: jenis iuran & potongan
+    if (tab === 'saldo') return renderSaldoManual(ctx, kepala, muat, segar);
+    // tab atur: jenis iuran
     ctx.aksi('jenis', function (b) { var j = (ctx.st.jenis || []).filter(function (x) { return x.id === b.getAttribute('data-id'); })[0] || { tipe: 'Bulanan', akun_id: 'KAS', aktif: true };
       Modal.form({ judul: j.id ? 'Ubah Jenis Iuran' : 'Tambah Jenis Iuran', isi: medan({ n: 'nama', l: 'Nama', v: j.nama, wajib: true }) + '<div class="grid g2">' + medan({ n: 'tipe', l: 'Tipe', t: 'select', opsi: [['Bulanan', 'Bulanan (per periode)'], ['Sekali', 'Sekali bayar']], v: j.tipe, kosong: false }) + medan({ n: 'nominal', l: 'Nominal default', t: 'uang', v: j.nominal, wajib: true }) + '</div><div class="grid g2">' + medan({ n: 'akun_id', l: 'Masuk ke akun kas', t: 'select', opsi: Sesi.boot.akun_kas.map(function (a) { return [a.id, a.nama]; }), v: j.akun_id, kosong: false }) + medan({ n: 'kategori_id', l: 'Kategori kas', t: 'select', opsi: Sesi.boot.kategori_kas.filter(function (k) { return k.jenis === 'masuk'; }).map(function (k) { return [k.id, k.nama]; }), v: j.kategori_id || 'IURAN', kosong: false }) + '</div>' + medan({ n: 'keterangan', l: 'Keterangan', v: j.keterangan }) + medan({ n: 'aktif', l: 'Aktif', t: 'checkbox', v: j.aktif !== false }),
         simpan: function (d) { d.id = j.id; return T('iuran.jenis.simpan', d).then(function () { toast('Jenis iuran disimpan', 'ok'); Sesi.muatBoot(); segar(); }); } }); });
-    ctx.aksi('potongan', function () { var pilihU = null;
-      var m = Modal.form({ judul: 'Tambah Potongan / Beasiswa', isi: '<div class="medan"><label>Anggota <span class="wajib">*</span></label><label class="cari" style="max-width:none">' + ikon('search') + '<input id="cariPot" placeholder="Cari nama atau NIA…"></label><div id="hasilPot" style="display:grid;gap:4px;max-height:140px;overflow:auto"></div><span id="pilihPot" class="bantu"></span></div><div class="grid g2">' + medan({ n: 'tipe', l: 'Tipe', t: 'select', opsi: [['Persen', 'Persen (%)'], ['Nominal', 'Nominal (Rp)'], ['Gratis', 'Gratis']], v: 'Persen', kosong: false }) + medan({ n: 'nilai', l: 'Nilai', t: 'number', v: 50 }) + '</div><div class="grid g3">' + medan({ n: 'berlaku', l: 'Berlaku untuk', t: 'select', opsi: [['Semua', 'Semua tagihan'], ['Bulanan', 'Iuran bulanan'], ['Sekali', 'Iuran sekali']], kosong: false }) + medan({ n: 'mulai', l: 'Mulai', t: 'month' }) + medan({ n: 'sampai', l: 'Sampai', t: 'month' }) + '</div>' + medan({ n: 'alasan', l: 'Alasan', wajib: true, ph: 'Contoh: anggota purnabakti' }),
-        simpan: function (d) { if (!pilihU) throw new ApiError('VALIDATION', 'Pilih anggota.'); d.user_id = pilihU; return T('iuran.potongan.simpan', d).then(function () { toast('Potongan disimpan · berlaku untuk tagihan yang terbit berikutnya', 'ok'); segar(); }); } });
-      var cari = debounce(function (q) { Q('anggota.cari', { q: q, n: 8 }, { ttl: 60000 }).then(function (rows) { $('#hasilPot', m.el).innerHTML = rows.map(function (r) { return '<button type="button" class="pesan" style="padding:7px 10px" data-u="' + r.id + '" data-nama="' + esc(r.nama) + '"><b style="font-size:13px">' + esc(r.nama) + '</b> <small style="color:var(--redup)">' + esc(r.nia) + '</small></button>'; }).join(''); }); }, 250);
-      $('#cariPot', m.el).addEventListener('input', function () { cari(this.value.trim()); }); cari('');
-      m.el.addEventListener('click', function (e) { var u = e.target.closest('[data-u]'); if (u) { pilihU = u.getAttribute('data-u'); $('#pilihPot', m.el).innerHTML = 'Dipilih: <b>' + esc(u.getAttribute('data-nama')) + '</b>'; } }); });
-    ctx.aksi('hapus-pot', function (b) { T('iuran.potongan.hapus', { id: b.getAttribute('data-id') }).then(function () { toast('Potongan dihapus', 'ok'); segar(); }, galatKe); });
     return Promise.all(muat.map(function (x) { return Q(x[0], x[1]); })).then(function (h) {
       if (ctx.basi()) return; ctx.st.jenis = h[0];
-      ctx.el.innerHTML = kepala() + '<div class="grid g2"><section class="kartu"><div class="kartu-kepala"><h2>Jenis Iuran</h2><button class="btn btn-garis kecil kanan" data-aksi="jenis">' + ikon('plus') + 'Tambah</button></div>' +
-        tabel([{ l: 'Nama', r: function (r) { return '<b style="font-weight:600">' + esc(r.nama) + '</b><small style="display:block;color:var(--redup)">' + esc(r.akun) + '</small>'; } }, { l: 'Tipe', k: 'tipe' }, { l: 'Nominal', kelas: 'uang', r: function (r) { return rp(r.nominal); } }, { l: 'Status', r: function (r) { return lencanaStatus(r.aktif ? 'Aktif' : 'Nonaktif'); } }, { l: '', kelas: 'kanan', r: function (r) { return '<button class="btn-ikon" data-aksi="jenis" data-id="' + r.id + '">' + ikon('pencil') + '</button>'; } }], h[0]) + '</section>' +
-        '<section class="kartu"><div class="kartu-kepala"><h2>Potongan & Beasiswa</h2><button class="btn btn-garis kecil kanan" data-aksi="potongan">' + ikon('plus') + 'Tambah</button><p>Diterapkan otomatis saat tagihan diterbitkan.</p></div>' +
-        tabel([{ l: 'Anggota', r: function (r) { return '<b style="font-weight:600">' + esc(r.nama) + '</b><small style="display:block;color:var(--redup)">' + esc(r.alasan) + '</small>'; } }, { l: 'Potongan', r: function (r) { return r.tipe === 'Gratis' ? lencana('Gratis', 'ok') : r.tipe === 'Persen' ? r.nilai + '%' : rp(r.nilai); } }, { l: 'Berlaku', r: function (r) { return esc(r.berlaku + (r.mulai ? ' · ' + labelPeriode(r.mulai) : '') + (r.sampai ? ' – ' + labelPeriode(r.sampai) : '')); } }, { l: '', kelas: 'kanan', r: function (r) { return '<button class="btn-ikon" data-aksi="hapus-pot" data-id="' + r.id + '">' + ikon('trash-2') + '</button>'; } }], h[1], { kosong: kosong('percent', 'Belum ada potongan', 'Tambahkan untuk anggota yang mendapat keringanan.') }) + '</section></div>';
+      ctx.el.innerHTML = kepala() + '<section class="kartu"><div class="kartu-kepala"><h2>Jenis Iuran</h2><button class="btn btn-garis kecil kanan" data-aksi="jenis">' + ikon('plus') + 'Tambah</button></div>' +
+        tabel([{ l: 'Nama', r: function (r) { return '<b style="font-weight:600">' + esc(r.nama) + '</b><small style="display:block;color:var(--redup)">' + esc(r.akun) + '</small>'; } }, { l: 'Tipe', k: 'tipe' }, { l: 'Nominal', kelas: 'uang', r: function (r) { return rp(r.nominal); } }, { l: 'Status', r: function (r) { return lencanaStatus(r.aktif ? 'Aktif' : 'Nonaktif'); } }, { l: '', kelas: 'kanan', r: function (r) { return '<button class="btn-ikon" data-aksi="jenis" data-id="' + r.id + '">' + ikon('pencil') + '</button>'; } }], h[0]) + '</section>';
     });
   }
 });
+/* ---------- Iuran & Validasi → Input Saldo: isi besaran saldo sebenarnya per akun kas ---------- */
+function renderSaldoManual(ctx, kepala, muat, segar) {
+  var kunciDz = Sesi.terkunciDaerah(), b = Sesi.boot;
+  var opsiDz = kunciDz ? [[b.me.daerah_id, Sesi.daerahNama(b.me.daerah_id)]] : [['DPW', 'Seluruh DPW (semua DPU)']].concat(b.daerah.map(function (d) { return [d.id, d.nama]; }));
+  var awalDz = kunciDz ? b.me.daerah_id : (Sesi.wilayah || 'DPW');
+  var pratinjau = function () {
+    var f = $('#fSaldo', ctx.el); if (!f) return;
+    var akunId = f.akun_id.value, dz = f.daerah_id.value === 'DPW' ? '' : f.daerah_id.value, isi = String(f.saldo.value).replace(/\D/g, ''), kotak = $('#pratSaldo', ctx.el);
+    Q('iuran.saldo.info', { daerah: dz }).then(function (d) {
+      var a = d.akun.filter(function (x) { return x.id === akunId; })[0] || { saldo: 0, nama: '' };
+      if (!document.body.contains(kotak)) return;
+      if (isi === '') { kotak.innerHTML = 'Saldo ' + esc(a.nama) + ' tercatat saat ini: <b>' + rp(a.saldo) + '</b>. Isi besaran saldo sebenarnya di atas.'; return; }
+      var baru = Number(isi), sel = baru - a.saldo;
+      kotak.innerHTML = 'Saldo ' + esc(a.nama) + ' tercatat: <b>' + rp(a.saldo) + '</b> → menjadi <b>' + rp(baru) + '</b>.<br>' + (sel === 0 ? 'Tidak ada perubahan.' :
+        'Selisih <b style="color:' + (sel > 0 ? '#15803D' : '#C2410C') + '">' + (sel > 0 ? '+' : '−') + rp(Math.abs(sel)) + '</b> dicatat di Buku Kas sebagai <i>Penyesuaian Saldo (' + (sel > 0 ? 'Masuk' : 'Keluar') + ')</i>.') +
+        (f.tanggal.value && f.tanggal.value < hariIni() ? '<br><small>Untuk tanggal lampau, selisih dihitung ulang terhadap saldo per tanggal itu saat disimpan.</small>' : '');
+    }).catch(function () { });
+  };
+  var segarPrat = debounce(pratinjau, 200);
+  ctx.on('input', '#fSaldo', segarPrat); ctx.on('change', '#fSaldo', segarPrat);
+  ctx.on('submit', '#fSaldo', function (f, e) {
+    e.preventDefault(); bersihGalat(f);
+    var d = ambilForm(f), tombol = $('button[type=submit]', f), isi = String(f.saldo.value).replace(/\D/g, '');
+    if (isi === '') { tampilGalat(f, { saldo: 'Isi besaran saldo' }); return; }
+    d.saldo = Number(isi); if (kunciDz) d.daerah_id = b.me.daerah_id;
+    tombol.classList.add('muat'); tombol.disabled = true;
+    T('iuran.saldo.atur', d).then(function (r) {
+      toast('Saldo ' + r.akun + ' kini ' + rp(r.sesudah) + ' · selisih ' + (r.selisih > 0 ? '+' : '−') + rp(Math.abs(r.selisih)) + ' dicatat di Buku Kas', 'ok'); segar();
+    }, function (er) { tombol.classList.remove('muat'); tombol.disabled = false; if (er.fields) tampilGalat(f, er.fields); galatKe(er); });
+  });
+  return Promise.all(muat.map(function (x) { return Q(x[0], x[1]); })).then(function (h) {
+    if (ctx.basi()) return; var d = h[0];
+    var kartuSaldo = d.akun.map(function (a, i) { return '<div class="kpi"><span class="lbl">Saldo ' + esc(a.nama) + '</span><b>' + rp(a.saldo) + '</b><small>' + (d.daerah ? esc(Sesi.daerahNama(d.daerah)) : 'Seluruh DPW') + ' · per hari ini</small><span class="ikon"' + (i ? ' style="background:var(--kuning-muda);color:#7A5C00"' : '') + '>' + ikon('wallet') + '</span></div>'; }).join('');
+    ctx.el.innerHTML = kepala() +
+      '<div class="grid g4" style="margin-bottom:16px">' + kartuSaldo + '</div>' +
+      '<div class="saldo-manual">' +
+      '<section class="kartu"><div class="kartu-kepala"><h2>Input Saldo Manual</h2><p>Isi besaran saldo sebenarnya, misalnya sesuai buku bank atau pembukuan lama. Selisihnya dicatat otomatis di Buku Kas sebagai Penyesuaian Saldo.</p></div>' +
+        '<form class="kartu-isi form" id="fSaldo" novalidate>' +
+        '<div class="grid g2">' + medan({ n: 'akun_id', l: 'Akun kas', t: 'select', opsi: d.akun.map(function (a) { return [a.id, a.nama]; }), v: (d.akun[0] || {}).id, kosong: false, wajib: true }) +
+          medan({ n: 'daerah_id', l: 'Cakupan saldo', t: 'select', opsi: opsiDz, v: awalDz, kosong: false, attr: kunciDz ? 'disabled' : '' }) + '</div>' +
+        '<div class="grid g2">' + medan({ n: 'saldo', l: 'Besaran saldo sebenarnya', t: 'uang', wajib: true, ph: '0' }) + medan({ n: 'tanggal', l: 'Saldo per tanggal', t: 'date', v: hariIni(), wajib: true, attr: 'max="' + hariIni() + '"' }) + '</div>' +
+        medan({ n: 'keterangan', l: 'Keterangan', ph: 'Contoh: Saldo awal dari pembukuan lama / sesuai rekening koran' }) +
+        '<div class="kotak-info" id="pratSaldo" style="display:block;line-height:1.6"></div>' +
+        '<div style="display:flex;justify-content:flex-end"><button class="btn btn-primer" type="submit">' + ikon('save') + 'Simpan Saldo</button></div></form></section>' +
+      '<section class="kartu"><div class="kartu-kepala"><h2>Riwayat Input Saldo</h2><p>50 input terakhir. Untuk membatalkan, hapus barisnya di menu Buku Kas.</p></div>' +
+        tabel([{ l: 'Tanggal', r: function (r) { return tgl(r.tanggal); } }, { l: 'Akun', r: function (r) { return '<b style="font-weight:600">' + esc(r.akun) + '</b><small style="display:block;color:var(--redup)">' + esc(r.daerah) + '</small>'; } },
+          { l: 'Perubahan', kelas: 'uang', r: function (r) { return '<b style="color:' + (r.perubahan > 0 ? '#15803D' : '#C2410C') + '">' + (r.perubahan > 0 ? '+' : '−') + rp(Math.abs(r.perubahan)) + '</b>'; } },
+          { l: 'Oleh', r: function (r) { return esc(r.oleh); } }], d.riwayat, { kosong: kosong('wallet', 'Belum ada input saldo', 'Saldo yang diisi manual akan tercatat di sini.') }) + '</section></div>';
+    ctx.nanti(pratinjau);
+  });
+}
 function muatDetailBukti(ctx, id) {
   ctx.st.z = 1; ctx.st.rot = 0;
   Q('iuran.bukti', { id: id }, { ttl: 60000 }).then(function (d) {

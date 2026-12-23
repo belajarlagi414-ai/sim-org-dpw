@@ -1,7 +1,7 @@
 /* SIM-ORG DPW — inti frontend: utilitas, klien API (turbo2), lapisan data SWR + batch + prefetch,
  * sesi, komponen UI (toast, modal, form, tabel, grafik SVG), router instan, dan shell aplikasi. */
 'use strict';
-var VERSI = '1.1.1';
+var VERSI = '1.2.0';
 var CFG = window.CONFIG || {};
 /* Identitas aplikasi (tampilan saja; bukan rahasia). Mode demo aktif bila URL memuat #demo/?demo atau dipilih di landing page. */
 var APLIKASI = {
@@ -11,7 +11,7 @@ var APLIKASI = {
   wilayah: 'DEWAN PIMPINAN WILAYAH BALI',
   ringkas: 'SP PLN (Persero) Indonesia · DPW Bali',
   demo: false,
-  demoTersedia: true          // false = sembunyikan akun demo di halaman depan
+  demoTersedia: true          // false = sembunyikan tombol "Coba akun demo" di halaman login
 };
 
 /* ================= Utilitas ================= */
@@ -52,9 +52,14 @@ function perangkat() { var u = navigator.userAgent, b = /Edg\//.test(u) ? 'Edge'
 /* ================= Klien API (POST text/plain, tanpa preflight) ================= */
 var BACA = {};
 function aksiBaca(d) { d.split(/\s+/).forEach(function (a) { if (a) BACA[a] = 1; }); }
-aksiBaca('auth.boot auth.riwayat dash.data dash.anggota lap.data kas.list kas.periode iuran.jenis iuran.potongan.list iuran.tagihan iuran.antrean iuran.bukti iuran.saya iuran.rekap iuran.kwitansi ' +
+aksiBaca('auth.boot auth.riwayat dash.data dash.anggota lap.data kas.list kas.periode iuran.jenis iuran.saldo.info iuran.tagihan iuran.antrean iuran.bukti iuran.saya iuran.rekap iuran.kwitansi ' +
   'surat.list surat.get surat.berkas verif.cek kegiatan.list kegiatan.get dokumen.list profil.lihat anggota.list anggota.cari daerah.list inbox.list inbox.ringkas inbox.berkas tugas.list catatan.list ' +
   'peng.get peran.list audit.list audit.login notif.status crm.list crm.interaksi crm.blast.list migrasi.pindai ai.tes notif.tes kop.get anggota.kedudukan');
+/* Pesan jelas bila tampilan memanggil fitur yang belum ada di server Apps Script (backend belum diperbarui / belum Deploy versi baru). */
+function pesanAksiLama(m) {
+  if (!/^Aksi ".+" tidak dikenal\.$/.test(m || '')) return m;
+  return m + ' Server Apps Script belum diperbarui ke versi ' + VERSI + (API.versiServer ? ' (masih ' + API.versiServer + ')' : '') + '. Ganti semua berkas backend, lalu Deploy → Kelola deployment → Versi baru.';
+}
 function ApiError(code, message, fields) { this.code = code || 'SERVER'; this.message = message || 'Terjadi kesalahan.'; this.fields = fields || null; }
 ApiError.prototype = Object.create(Error.prototype);
 var Muat = { n: 0, mulai: function () { this.n++; var b = $('#bilah'); if (b) { b.classList.add('jalan'); b.style.width = '70%'; } }, selesai: function () { this.n = Math.max(0, this.n - 1); if (!this.n) { var b = $('#bilah'); if (b) { b.style.width = '100%'; setTimeout(function () { if (!Muat.n) { b.classList.remove('jalan'); b.style.width = '0'; } }, 250); } } } };
@@ -70,8 +75,9 @@ var API = {
       if (!o.diam) Muat.selesai();
       if (res.tokenBaru) { self.token = res.tokenBaru; Sesi.simpanToken(res.tokenBaru); }
       if (res.ms != null) self.lastMs = res.ms;
+      if (res.v && res.v !== self.versiServer) { self.versiServer = res.v; if (window.Shell && Shell.cekVersi) Shell.cekVersi(); }
       if (res.nq > 0) kurasNotif();
-      if (!res.ok) { var er = res.error || {}; if (er.code === 'AUTH_REQUIRED' && !/^auth\.(login|aktivasi)$/.test(action)) Sesi.berakhir(er.message); throw new ApiError(er.code, er.message, er.fields); }
+      if (!res.ok) { var er = res.error || {}; er.message = pesanAksiLama(er.message); if (er.code === 'AUTH_REQUIRED' && !/^auth\.(login|aktivasi)$/.test(action)) Sesi.berakhir(er.message); throw new ApiError(er.code, er.message, er.fields); }
       if (!BACA[action] && action !== 'batch' && !o.tanpaSegar) Data.setelahTulis(o.sesudah, res.sesudah);
       return o.lengkap ? res : res.data;
     }, function (err) { if (!o.diam) Muat.selesai(); throw err instanceof ApiError ? err : new ApiError('JARINGAN', (err && err.message) || 'Koneksi gagal.'); });
@@ -128,7 +134,7 @@ var Data = {
       (function (paket) {
         API.panggil('batch', { calls: paket.map(function (j) { return { action: j.a, payload: j.p }; }) }, { diam: paket.every(function (j) { return j.diam; }) }).then(function (hasil) {
           paket.forEach(function (j, i) { var r = hasil[i] || {}; if (r.tokenBaru) { API.token = r.tokenBaru; Sesi.simpanToken(r.tokenBaru); }
-            if (r.ok) j.ok(r.data); else { if (r.error && r.error.code === 'AUTH_REQUIRED') Sesi.berakhir(r.error.message); j.gagal(new ApiError((r.error || {}).code, (r.error || {}).message)); } });
+            if (r.ok) j.ok(r.data); else { if (r.error && r.error.code === 'AUTH_REQUIRED') Sesi.berakhir(r.error.message); j.gagal(new ApiError((r.error || {}).code, pesanAksiLama((r.error || {}).message))); } });
         }, function (er) { paket.forEach(function (j) { j.gagal(er); }); });
       })(paket);
     }
@@ -394,7 +400,6 @@ var Router = {
   awal: function () { if (!Sesi.boot) return 'login'; return Sesi.pengurus() ? 'dashboard' : 'beranda'; },
   tampilkan: function (opsi) {
     opsi = opsi || {}; var r = this.urai(), def = Halaman[r.id];
-    if (!r.id && !Sesi.boot && Halaman.mulai) def = Halaman.mulai;                 // pengunjung tanpa sesi: halaman depan
     if (def && def.publik) { Shell.hapus(); return this._render(def, r.q, $('#layar'), opsi); }
     if (!Sesi.boot) { if (r.id !== 'login') { history.replaceState(null, '', '#/login'); } Shell.hapus(); return this._render(Halaman.login, {}, $('#layar'), opsi); }
     if (!def || r.id === 'login' || (def.izin && !Sesi.boleh(def.izin[0], def.izin[1])) || (def.cek && !def.cek())) { var a = this.awal(); history.replaceState(null, '', '#/' + a); r = { id: a, q: {} }; def = Halaman[a]; }
@@ -474,6 +479,15 @@ var Shell = {
     var tampak = MENU.filter(function (m) { return m.g ? true : (m.cek ? m.cek() : true) && (!m.iz || Sesi.boleh(m.iz)); });
     return tampak.filter(function (m, i) { if (!m.g) return true; if (m.cek && !m.cek()) return false; var n = tampak[i + 1]; return n && !n.g; });
   },
+  /* Peringatan untuk admin bila backend Apps Script belum sama versinya dengan tampilan (berkas .gs belum diganti / belum Deploy versi baru). */
+  cekVersi: function () {
+    var el = $('#bilahVersi'); if (!el) return;
+    var mm = function (v) { return String(v || '').split('.').slice(0, 2).join('.'); };
+    var beda = !!API.versiServer && mm(API.versiServer) !== mm(VERSI) && !APLIKASI.demo && Sesi.boleh('pengaturan', 'u');
+    el.hidden = !beda; if (!beda) return;
+    el.innerHTML = ikon('triangle-alert') + '<span><b>Server Apps Script masih versi ' + esc(API.versiServer) + ', tampilan sudah versi ' + VERSI + '.</b> Fitur baru seperti Kop Surat dan Input Saldo belum berfungsi. ' +
+      'Ganti isi semua berkas backend dengan versi ' + VERSI + ', lalu <b>Deploy → Kelola deployment → ikon pensil → Versi: Versi baru → Deploy</b>.</span>';
+  },
   pasang: function () {
     if (this.terpasang && $('#app')) return; var b = Sesi.boot, br = b.branding || {}, me = b.me;
     $('#layar').innerHTML = '<div id="app"><aside class="sidebar" aria-label="Navigasi utama"><div class="merek"><img src="img/logo.png" alt="Logo SP PLN"><div><b>SIM-ORG <em>DPW</em></b><small title="' + esc(APLIKASI.judul) + '">SP PLN · DPW Bali</small></div></div><nav id="nav"></nav><div class="bantuan"><button data-panduan>' + ikon('book-open') + 'Buka panduan penggunaan</button></div></aside><div class="scrim" data-tutup-laci></div>' +
@@ -482,9 +496,9 @@ var Shell = {
       '<label class="cari">' + ikon('search') + '<input id="cariGlobal" type="search" placeholder="Cari anggota, surat, atau dokumen…" autocomplete="off"></label>' +
       '<div class="tb-kanan"><button class="btn-tambah" id="btnTambah" aria-label="Aksi cepat"' + (Sesi.pengurus() ? '' : ' hidden') + '>' + ikon('plus') + '</button><button class="btn-lonceng" id="btnLonceng" aria-label="Pemberitahuan">' + ikon('bell') + '<i hidden></i></button>' +
       '<button class="pengguna" id="btnAkun">' + avatar(me.nama, { foto: me.foto_id }) + '<span class="nm"><b>' + esc(me.nama) + '</b><small>' + esc(me.role_nama || me.role) + '</small></span></button></div></header>' +
-      '<div class="bungkus"><main id="isi"></main><aside class="rail" id="rail"' + (Sesi.pengurus() ? '' : ' hidden') + '><button data-rail="tugas" style="--c:#447BDD;--bg:#E2EBFA"><span class="bulat">' + ikon('clipboard-check') + '</span>Tugas</button><button data-rail="catatan" style="--c:#F09D50;--bg:#FDEEDF"><span class="bulat">' + ikon('notebook-pen') + '</span>Catatan</button><button data-rail="arsip" style="--c:#2D5E5B;--bg:#E0EDEC"><span class="bulat">' + ikon('archive') + '</span>Arsip</button><button class="plus" data-rail="tambah"><span class="bulat">' + ikon('plus') + '</span></button></aside></div></div>' +
+      '<div class="bilah-versi" id="bilahVersi" role="alert" hidden></div><div class="bungkus"><main id="isi"></main><aside class="rail" id="rail"' + (Sesi.pengurus() ? '' : ' hidden') + '><button data-rail="tugas" style="--c:#447BDD;--bg:#E2EBFA"><span class="bulat">' + ikon('clipboard-check') + '</span>Tugas</button><button data-rail="catatan" style="--c:#F09D50;--bg:#FDEEDF"><span class="bulat">' + ikon('notebook-pen') + '</span>Catatan</button><button data-rail="arsip" style="--c:#2D5E5B;--bg:#E0EDEC"><span class="bulat">' + ikon('archive') + '</span>Arsip</button><button class="plus" data-rail="tambah"><span class="bulat">' + ikon('plus') + '</span></button></aside></div></div>' +
       '<nav class="nav-bawah" id="navBawah"></nav></div>';
-    this.terpasang = true; this.gambarMenu(); this.gambarWilayah(); this.badge(b.badge || {});
+    this.terpasang = true; this.gambarMenu(); this.gambarWilayah(); this.badge(b.badge || {}); this.cekVersi();
     var app = $('#app');
     app.addEventListener('click', function (e) {
       var t = e.target.closest('[data-laci]'); if (t) { app.classList.toggle('laci-buka'); return; }

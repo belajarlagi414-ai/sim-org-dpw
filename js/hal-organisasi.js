@@ -19,7 +19,8 @@ function logoDataUrl() {
 }
 
 /* ---------- Kop surat: diatur di menu Surat → Kop Surat (tersimpan di server, logo di Drive) ---------- */
-function kopSurat() { return Q('kop.get', {}, { ttl: 300000 }); }
+/* Kop untuk pratinjau & cetak. Bila server belum punya fitur kop (backend lama), pakai kop dari Pengaturan agar cetak tetap jalan. */
+function kopSurat() { return Q('kop.get', {}, { ttl: 300000 }).catch(function () { return kopDariBranding(); }); }
 function bolehUbahKop() { return Sesi.boleh('surat_org', 'u') || Sesi.boleh('surat_keu', 'u') || Sesi.boleh('pengaturan', 'u'); }
 function kopDariBranding() {
   var b = (Sesi.boot || {}).branding || {};
@@ -69,7 +70,7 @@ function cetakSurat(s) {
 }
 /* Penyunting kop surat dengan pratinjau langsung. */
 function editorKop() {
-  return kopSurat().then(function (awal) {
+  return Q('kop.get', {}, { ttl: 300000 }).then(function (awal) {
     var k = Object.assign({}, awal), logoBaru = {};
     var pilihanLogo = function (sisi) {
       var v = k['logo_' + sisi], nama = sisi === 'kiri' ? 'Logo kiri' : 'Logo kanan';
@@ -116,6 +117,12 @@ function editorKop() {
       });
     });
     setTimeout(gambar, 60);
+  }, function (er) {
+    if (!/tidak dikenal/.test(er.message || '')) return galatKe(er);
+    Modal.form({ judul: 'Kop Surat belum bisa diubah', labelSimpan: 'Mengerti', ikonSimpan: 'check',
+      isi: '<div class="kotak-warn">' + ikon('triangle-alert') + '<span>Server Apps Script Anda masih versi <b>' + esc(API.versiServer || 'lama') + '</b>, sedangkan fitur Kop Surat ada di versi <b>' + VERSI + '</b>. Cetak surat tetap bisa dipakai dengan kop dari Pengaturan.</span></div>' +
+        '<ol style="margin:14px 0 0 18px;display:grid;gap:6px;font-size:14px"><li>Di editor Apps Script, ganti isi <b>semua</b> berkas backend dengan versi ' + VERSI + ' (tombol <i>Salin isi</i> di halaman panduan).</li><li>Klik <b>Deploy → Kelola deployment</b> → ikon pensil → <b>Versi: Versi baru</b> → <b>Deploy</b>.</li><li>Buka URL /exec: harus tertulis <code>"versi":"' + VERSI + '"</code>. Lalu muat ulang aplikasi (Ctrl+Shift+R).</li></ol>',
+      simpan: function () { } });
   }).catch(galatKe);
 }
 
@@ -200,7 +207,7 @@ Router.daftar('surat-edit', {
       var tombol = [];
       if (ubah) { tombol.push('<button class="btn btn-garis" data-aksi="simpan">' + ikon('save') + 'Simpan Draf</button>'); tombol.push('<button class="btn btn-primer" data-aksi="ajukan">' + ikon('send') + 'Ajukan ke Ketua</button>'); }
       if (!masuk && ['Diajukan', 'Ditinjau'].indexOf(s.status) >= 0 && s.boleh.setujui) { tombol.push('<button class="btn btn-bahaya-garis" data-aksi="revisi">' + ikon('file-pen-line') + 'Minta Revisi</button>'); tombol.push('<button class="btn btn-primer" data-aksi="setujui">' + ikon('badge-check') + 'Setujui & Terbitkan</button>'); }
-      if (!masuk && !s.baru) tombol.push('<button class="btn btn-garis" data-aksi="cetak">' + ikon('printer') + (STATUS_FINAL_SURAT.indexOf(s.status) >= 0 ? 'Cetak' : 'Cetak Draf') + '</button>');
+      if (!masuk) tombol.push('<button class="btn btn-garis" data-aksi="cetak">' + ikon('printer') + (STATUS_FINAL_SURAT.indexOf(s.status) >= 0 ? 'Cetak' : 'Cetak Draf') + '</button>');
       if (!masuk && STATUS_FINAL_SURAT.indexOf(s.status) >= 0) tombol.push('<button class="btn btn-garis" data-aksi="pdf">' + ikon('file-down') + (s.pdf_id ? 'Unduh PDF' : 'Buat PDF') + '</button>');
       if (!masuk && s.status === 'Disetujui' && Sesi.boleh(J.modul, 'b')) tombol.push('<button class="btn btn-teal" data-aksi="kirim">' + ikon('send') + 'Tandai Terkirim</button>');
       if (masuk && s.boleh.disposisi) tombol.push('<button class="btn btn-primer" data-aksi="disposisi">' + ikon('forward') + 'Disposisi</button>');
@@ -253,7 +260,7 @@ Router.daftar('surat-edit', {
         var unduh = function (id) { return T('surat.berkas', { id: s.id, file_id: id }, { tanpaSegar: true }).then(function (f) { bukaBase64(f, true); }); };
         (s.pdf_id ? unduh(s.pdf_id) : buatPdfSurat(s).then(function (r) { return unduh(r.pdf_id); })).then(function () { b.classList.remove('muat'); if (!s.pdf_id) segar(); }, function (er) { b.classList.remove('muat'); galatKe(er); });
       });
-      ctx.aksi('cetak', function () { var f = form(), x = f && s.boleh && s.boleh.ubah ? Object.assign({}, s, ambilForm(f)) : s; cetakSurat(x); });
+      ctx.aksi('cetak', function () { var f = form(), x = f ? Object.assign({}, s, ambilForm(f)) : s; cetakSurat(x); });
       ctx.aksi('kop', function () { editorKop(); });
       ctx.aksi('kirim', function () { T('surat.kirim', { id: s.id }).then(function () { toast('Surat ditandai terkirim', 'ok'); segar(); }, galatKe); });
       ctx.aksi('arsip', function () { konfirmasi({ judul: 'Arsipkan surat?', pesan: 'Surat dipindahkan ke arsip.', label: 'Arsipkan' }).then(function (ya) { if (ya) T('surat.arsip', { id: s.id }).then(function () { toast('Surat diarsipkan', 'ok'); segar(); }, galatKe); }); });

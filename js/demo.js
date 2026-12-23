@@ -8,7 +8,7 @@ var Demo = {
   AKUN: [
     { nia: 'PLN-DPW-0101', nama: 'Surya Atmaja', peran: 'Ketua DPW', grup: 'Pengurus DPW', coba: 'Pantau dashboard seluruh DPU, setujui surat, lihat laporan keuangan.' },
     { nia: 'PLN-DPW-0108', nama: 'Rina Kusuma', peran: 'Sekretaris DPW', grup: 'Pengurus DPW', coba: 'Buat & cetak surat (draf maupun final), atur kop surat, kelola kegiatan.' },
-    { nia: 'PLN-DPW-0115', nama: 'Hendra Wijaya', peran: 'Bendahara DPW', grup: 'Pengurus DPW', coba: 'Validasi bukti transfer, terbitkan tagihan, buku kas & tutup buku.' },
+    { nia: 'PLN-DPW-0115', nama: 'Hendra Wijaya', peran: 'Bendahara DPW', grup: 'Pengurus DPW', coba: 'Validasi bukti transfer, terbitkan tagihan, input saldo manual, buku kas & tutup buku.' },
     { nia: 'PLN-DPW-0122', nama: 'Ketut Suardika', peran: 'Ketua DPU', grup: 'Pengurus DPU UP3 Bali Timur', coba: 'Lihat data anggota, kas, dan iuran khusus DPU sendiri.' },
     { nia: 'PLN-DPW-0143', nama: 'Luh Wulandari', peran: 'Sekretaris DPU', grup: 'Pengurus DPU UP3 Bali Timur', coba: 'Tambah & ubah anggota DPU, kelola kegiatan dan absensi.' },
     { nia: 'PLN-DPW-0150', nama: 'Gede Mahendra', peran: 'Bendahara DPU', grup: 'Pengurus DPU UP3 Bali Timur', coba: 'Validasi bukti iuran anggota DPU sendiri, catat pembayaran tunai.' },
@@ -61,17 +61,33 @@ var Demo = {
       return Sesi.muatBoot();
     }).then(function () { Router.ke(Router.awal()); toast('Mode demo · masuk sebagai ' + Sesi.boot.me.nama, 'ok'); });
   },
-  gantiAkun: function () { Sesi.hapus(); Shell.hapus(); location.hash = '#/mulai?ke=demo'; },
+  /* Pilihan akun demo (dibuka dari tombol "Coba akun demo" di halaman login). */
+  pilih: function () {
+    var grup = {}; this.AKUN.forEach(function (a) { (grup[a.grup] = grup[a.grup] || []).push(a); });
+    var m = Modal.form({ judul: 'Coba Akun Demo', lebar: 'lebar', labelSimpan: 'Tutup', ikonSimpan: 'x',
+      isi: '<div class="kotak-info" style="margin-bottom:14px">' + ikon('info') + '<span>Demo berjalan di browser ini saja dengan data contoh, tidak terhubung ke data asli organisasi, dan hilang saat tab ditutup. Kata sandi semua akun: <code>' + Demo.SANDI + '</code></span></div>' +
+        Object.keys(grup).map(function (g) { return '<div class="demo-grup"><h3>' + esc(g) + '</h3>' + grup[g].map(function (a) {
+          return '<div class="demo-akun">' + avatar(a.nama) + '<div><b>' + esc(a.nama) + '</b><span>' + esc(a.peran) + ' · <code>' + esc(a.nia) + '</code></span><small>' + esc(a.coba) + '</small></div><button type="button" class="btn btn-primer kecil" data-demo-nia="' + esc(a.nia) + '">Masuk</button></div>'; }).join('') + '</div>'; }).join('') +
+        (Demo.aktif() ? '<button type="button" class="tautan" data-demo-keluar style="margin-top:6px">Keluar dari mode demo</button>' : ''),
+      simpan: function () { } });
+    m.el.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-demo-nia]');
+      if (b) { $$('[data-demo-nia]', m.el).forEach(function (x) { x.disabled = true; }); b.classList.add('muat');
+        Demo.masuk(b.getAttribute('data-demo-nia')).then(function () { m.tutup(); }, function (er) { $$('[data-demo-nia]', m.el).forEach(function (x) { x.disabled = false; }); b.classList.remove('muat'); galatKe(er); }); }
+      if (e.target.closest('[data-demo-keluar]')) { m.tutup(); Demo.keluar(); }
+    });
+  },
+  gantiAkun: function () { Sesi.hapus(); Shell.hapus(); location.hash = '#/login?demo=1'; },
   ulang: function () {
     konfirmasi({ judul: 'Atur ulang data demo?', pesan: 'Semua perubahan selama demo dihapus dan data contoh dibuat ulang.', label: 'Atur Ulang' }).then(function (ya) {
       if (!ya) return; try { sessionStorage.removeItem(Demo.SNAP); } catch (e) { }
-      if (Demo.w) Demo.w.terminate(); Demo.w = null; Demo.janji = null; Sesi.hapus(); Shell.hapus(); location.hash = '#/mulai?ke=demo'; Router.tampilkan(); toast('Data demo dibuat ulang', 'ok');
+      if (Demo.w) Demo.w.terminate(); Demo.w = null; Demo.janji = null; Sesi.hapus(); Shell.hapus(); location.hash = '#/login?demo=1'; Router.tampilkan(); toast('Data demo dibuat ulang', 'ok');
     });
   },
   keluar: function () {
     if (this.w) this.w.terminate(); this.w = null; this.janji = null;
     Sesi.hapus(); try { sessionStorage.removeItem(this.KUNCI); sessionStorage.removeItem(this.SNAP); } catch (e) { }
-    APLIKASI.demo = false; Shell.hapus(); location.hash = '#/'; Router.tampilkan(); toast('Anda keluar dari mode demo', 'ok');
+    APLIKASI.demo = false; Shell.hapus(); location.hash = '#/login'; Router.tampilkan(); toast('Anda keluar dari mode demo', 'ok');
   },
   menu: function (tombol) {
     Menu.buka(tombol, '<div class="demo-menu-kepala"><b>Mode Demo</b><small>Data contoh, hanya di browser ini</small></div><hr>' +
@@ -108,6 +124,6 @@ var Demo = {
     if (Demo.aktif() && kanan && !$('#demoChip')) { kanan.insertAdjacentHTML('afterbegin', '<button class="demo-chip" id="demoChip" aria-label="Menu mode demo"><i></i>Demo</button>'); $('#demoChip').addEventListener('click', function () { Demo.menu(this); }); }
     return r;
   };
-  if (/[?&#]demo\b/.test(location.search + location.hash) && !Demo.aktif() && Demo.tersedia()) { try { history.replaceState(null, '', location.pathname + '#/mulai?ke=demo'); } catch (e) { } }
+  if (/[?&#]demo\b/.test(location.search + location.hash) && !Demo.aktif() && Demo.tersedia()) { try { history.replaceState(null, '', location.pathname + '#/login?demo=1'); } catch (e) { } }
   if (Demo.aktif()) { APLIKASI.demo = true; Demo.siap().catch(function (er) { toast(er.message, 'galat'); }); }
 })();

@@ -1,7 +1,7 @@
 /* Service worker: aset statis cache-dulu + segarkan di latar; navigasi jaringan-dulu; API GAS TIDAK pernah di-cache. */
-const VERSI = 'simorg-v1.0.0';
-const ASET = ['./', './index.html', './css/app.css?v=1.0.0', './js/ikon.js?v=1.0.0', './js/inti.js?v=1.0.0', './js/hal-utama.js?v=1.0.0',
-  './js/hal-keuangan.js?v=1.0.0', './js/hal-organisasi.js?v=1.0.0', './js/hal-admin.js?v=1.0.0', './manifest.json', './img/logo.png', './img/icon-192.png', './img/favicon.png',
+const VERSI = 'simorg-v1.2.0';
+const ASET = ['./', './index.html', './css/app.css?v=1.2.0', './js/ikon.js?v=1.2.0', './js/inti.js?v=1.2.0', './js/hal-utama.js?v=1.2.0',
+  './js/hal-keuangan.js?v=1.2.0', './js/hal-organisasi.js?v=1.2.0', './js/hal-admin.js?v=1.2.0', './js/demo.js?v=1.2.0', './manifest.json', './img/logo.png', './img/icon-192.png', './img/favicon.png',
   './fonts/outfit-400.woff2', './fonts/outfit-500.woff2', './fonts/outfit-600.woff2', './fonts/outfit-700.woff2'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSI).then((c) => c.addAll(ASET)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSI).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
